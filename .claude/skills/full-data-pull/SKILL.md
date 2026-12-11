@@ -34,8 +34,8 @@ waits on Nat.
 
 ## Prerequisites
 
-- conda env `openpois` active.
-- For OSM: `osmium` in env bin (resolved automatically via `Path(sys.executable).parent / "osmium"`).
+- Project env synced (`uv sync`); run scripts with `uv run python ...`.
+- For OSM: `osmium` on PATH (`pixi global install osmium-tool`, in `~/.pixi/bin`).
 - Boundary cache at `directories.boundary` (auto-downloads on first use).
 - A fitted model exists for the OSM rating step (see [skills/model-history-pipeline](../model-history-pipeline/SKILL.md)).
 - For OSM history in `history_mode: full` only: a fresh Geofabrik OAuth cookie file at `download.osm.history_cookie_file` (Netscape format; any OSM account works). See [docs/data-sources.md](../../docs/data-sources.md#osm-history-geofabrik-full-history-pbfs). The monthly default, `incremental`, uses the public diff feeds and needs no cookie.

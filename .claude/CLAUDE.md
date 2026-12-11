@@ -5,20 +5,22 @@ Guidance for Claude Code working in this repository. Deep-dives live in [skills/
 ## Environment setup
 
 ```bash
-make build_env       # Create conda env from environment.yml (name: openpois, Python 3.10+)
-make install_package # pip install -e . (editable install)
+uv sync              # .venv from uv.lock (Python from .python-version); openpois editable
 ```
 
-Python executable: `$CONDA_PREFIX/bin/python` after `conda activate openpois`.
+Python executable: `.venv/bin/python`, or prefix commands with `uv run`. Add a
+dependency with `uv add <pkg>` (runtime) or `uv add --group scripts <pkg>`, which
+updates `pyproject.toml` and `uv.lock`; commit both. `osmium` and `tippecanoe` are
+not Python packages: on this machine they come from `pixi global` (`~/.pixi/bin`)
+and `~/.local/bin`.
 
 > **Note on data paths.** Examples in this directory show resolved paths under `~/data/openpois/...`, which is the maintainer's configured `directories.*.path` value in `config.yaml`. Substitute your own `directories.*.path` root when reading them; the layout under that root is set by `config.yaml`.
 
 ## Common commands
 
 ```bash
-pytest               # Run tests (model fits skipped)
-pytest --model       # Also run the MCMC model-fit tests; only when model-fitting code changes
-make export_env      # Export conda env to environment.yml after adding deps
+uv run pytest            # Run tests (model fits skipped)
+uv run pytest --model    # Also run the MCMC model-fit tests; only when model-fitting code changes
 ```
 
 Style: Black (format-on-save in VSCode). Lint: flake8 + pylint, configured in `pyproject.toml`.

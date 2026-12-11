@@ -71,10 +71,13 @@ This package can be installed from source:
 ```bash
 git clone https://github.com/henryspatialanalysis/openpois.git
 cd openpois
-make build_env          # conda env from environment.yml
-conda activate openpois
-make install_package    # pip install -e .
+uv sync                 # .venv from uv.lock, with openpois installed editable
 ```
+
+This uses [uv](https://docs.astral.sh/uv/). The pipelines also call two command-line
+tools that are not Python packages, `osmium` and `tippecanoe`; install both from
+conda-forge with `pixi global install osmium-tool tippecanoe`, or from your system
+package manager.
 
 ### Repository layout
 

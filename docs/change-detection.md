@@ -81,8 +81,6 @@ The Makefile target wires the sub-steps together and is the canonical
 entry point for national runs:
 
 ```bash
-conda activate openpois
-
 make conflate            # full CONUS
 make conflate TEST=1     # Seattle bbox dry run
 ```
@@ -352,7 +350,7 @@ follow-up.
 the demoted-POI CSV produced by `diff_change_detection.py`. Run via:
 
 ```bash
-conda run -n openpois python -m http.server --directory vetting_viz 8765
+uv run python -m http.server --directory vetting_viz 8765
 # → http://localhost:8765/ → Load CSV → seattle_demoted_pois_v6.csv
 ```
 

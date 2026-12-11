@@ -14,14 +14,14 @@ exact config keys each script uses.
 Prerequisites
 -------------
 
-**Python environment.** Install the conda env from ``environment.yml`` and
-the package itself in editable mode:
+**Python environment.** Create the project environment with
+`uv <https://docs.astral.sh/uv/>`_, which also installs the package in editable mode,
+and install the ``osmium`` and ``tippecanoe`` command-line tools:
 
 .. code-block:: bash
 
-   make build_env       # conda env create -f environment.yml (env name: openpois)
-   conda activate openpois
-   make install_package # pip install -e .
+   uv sync                                     # .venv from uv.lock
+   pixi global install osmium-tool tippecanoe  # or your system package manager
 
 **Geofabrik OAuth (Pipeline 2 only).** Pipeline 2 downloads full-history
 PBFs from Geofabrik's OAuth-protected internal server. Any OSM account grants

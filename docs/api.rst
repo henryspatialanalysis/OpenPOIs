@@ -126,8 +126,8 @@ openpois.io.osm_snapshot
 Download a current US-wide OSM POI snapshot from a Geofabrik PBF extract.
 Streams the PBF (~11 GB), runs ``osmium tags-filter`` to reduce it to
 matching tag keys, then parses nodes and way centroids with pyosmium into
-a GeoParquet file. The osmium binary is resolved from the conda environment
-rather than the system PATH.
+a GeoParquet file. The osmium binary is looked up on PATH first, then next to the
+running Python interpreter.
 
 .. automodule:: openpois.io.osm_snapshot
    :members:

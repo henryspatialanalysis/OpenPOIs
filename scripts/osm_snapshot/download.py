@@ -11,8 +11,8 @@ per-extract parquets, and saves as GeoParquet. Incremental: skips any PBF
 download or filter step whose output file already exists (controlled by
 overwrite_download and overwrite_filter config flags).
 
-Note: osmium is resolved from the conda env bin rather than the shell PATH;
-no manual PATH modification is needed.
+Note: osmium is resolved from PATH (``pixi global install osmium-tool``), falling
+back to the directory of the running Python interpreter.
 
 Config keys used (config.yaml):
     download.osm.pbf_url                      — Geofabrik US PBF URL (50 states)

@@ -9,11 +9,11 @@ or leave it `Unvetted`. Export to CSV when you're done.
 
 ## Run
 
-No build step — serve the directory through the ``openpois`` conda
-env's Python and open ``http://localhost:8765/`` in a browser:
+No build step — serve the directory with the project's Python and open
+``http://localhost:8765/`` in a browser:
 
 ```bash
-conda run -n openpois python -m http.server --directory vetting_viz 8765
+uv run python -m http.server --directory vetting_viz 8765
 ```
 
 ## Workflow
