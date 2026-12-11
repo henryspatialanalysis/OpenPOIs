@@ -3,12 +3,12 @@
 # shellcheck disable=SC2016
 # Drive the monthly pipeline on the remote host (openpois-01, SSH alias ec2-openpois)
 # from this machine. Every remote command runs in a plain, non-login bash that first
-# sources scripts/remote/remote_env.sh (mount EFS, activate conda, cd to the repo):
+# sources scripts/remote/remote_env.sh (mount EFS, activate the venv, cd to the repo):
 # a login shell there starts a new ssh-agent each time. Start and stop the instance
 # with ~/bin/ec2-openpois; the procedure is in .claude/plans/remote-monthly-run.md.
 #
 #   openpois-remote.sh status                  host load, disk, running stages
-#   openpois-remote.sh setup                   symlinks; build the conda env + tests
+#   openpois-remote.sh setup                   symlinks; uv env, CLI tools + tests
 #                                              (detached; prints the log to watch)
 #   openpois-remote.sh sync <branch>           fetch, check out, fast-forward
 #   openpois-remote.sh seed                    upload last month's carry-forward
@@ -77,24 +77,24 @@ cmd_setup() {
         [ -L ~/data/openpois/logs ] \
             || ln -s ~/efs-mount/analysis/openpois/logs ~/data/openpois/logs
         ls -ld ~/repos/openpois ~/data/openpois/logs'
-    # environment.yml is exported from the laptop env, so its pip section pins
-    # editable installs of local repos that are not on PyPI: openpois itself
-    # (installed from the checkout below), and sga-walkability and versioned-config,
-    # which openpois does not import. Drop those lines. An env left half-built by a
-    # failed create is completed by `env update` rather than skipped.
+    # Install uv and pixi into the home folder if missing, the osmium and tippecanoe
+    # CLIs with pixi global, then the project environment from uv.lock (uv also
+    # fetches the Python that .python-version names). Each step is idempotent, so a
+    # failed setup is completed by running it again.
     launch setup '
-        sed -E "/^ *- (openpois|sga-walkability|versioned-config)==/d" \
-            environment.yml > /tmp/openpois-environment.yml
-        if conda env list | grep -q "^openpois "; then
-            ~/miniforge3/bin/mamba env update -n openpois \
-                -f /tmp/openpois-environment.yml || exit 1
-        else
-            ~/miniforge3/bin/mamba env create -f /tmp/openpois-environment.yml \
-                || exit 1
+        command -v uv > /dev/null \
+            || curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh \
+            || exit 1
+        if ! command -v pixi > /dev/null; then
+            pixi_url=https://github.com/prefix-dev/pixi/releases/latest/download
+            mkdir -p ~/.pixi/bin
+            curl -fsSL "$pixi_url/pixi-x86_64-unknown-linux-musl.tar.gz" \
+                | tar -xz -C ~/.pixi/bin pixi || exit 1
         fi
-        conda activate openpois
-        pip install --no-deps -e ~/repos/openpois || exit 1
-        python -m pytest tests/ -q -p no:cacheprovider 2>&1 | tail -20'
+        pixi global install osmium-tool tippecanoe || exit 1
+        echo "osmium: $(command -v osmium)  tippecanoe: $(command -v tippecanoe)"
+        uv sync --frozen || exit 1
+        uv run --frozen pytest tests/ -q -p no:cacheprovider 2>&1 | tail -20'
 }
 
 cmd_sync() {

@@ -4,7 +4,8 @@
 # Sourced by stage_runner.sh, and sent inline ahead of each command by
 # openpois-remote.sh. Deliberately not a login shell: ~/.profile on this host starts
 # a new ssh-agent on every login, which a polling loop would pile up. So this file
-# does the two things the login shell was needed for: mount EFS and activate conda.
+# does the two things the login shell was needed for: mount EFS and put the project
+# environment on PATH.
 
 set -o pipefail
 
@@ -16,18 +17,18 @@ if ! mountpoint -q ~/efs-mount; then
         172.31.24.184:/ ~/efs-mount
 fi
 
-# shellcheck disable=SC1090
-source ~/miniforge3/etc/profile.d/conda.sh
-# The env is missing until `openpois-remote.sh setup` has run once.
-conda activate openpois 2> /dev/null || true
-# Preload the env's libstdc++ so it wins over the system one. Needed on Ubuntu
-# 22.04, whose libstdc++ stops at CXXABI_1.3.13 while scipy's extensions need
-# 1.3.15. openpois-01 runs 24.04 since 2026-12-10, whose system libstdc++ has
-# 1.3.15, and scipy imports with or without this; kept because it is harmless.
-# Preload only that library: putting the env's lib/ on LD_LIBRARY_PATH also swaps
-# in its OpenSSL, which breaks the system ssh that git fetch uses.
-if [ "${CONDA_DEFAULT_ENV:-}" = openpois ]; then
-    export LD_PRELOAD="$CONDA_PREFIX/lib/libstdc++.so.6"
+# uv, and the osmium and tippecanoe command-line tools (pixi global), live in the
+# home folder. ~/.pixi/bin goes first so its osmium wins over the older /usr/bin one.
+export PATH="$HOME/.pixi/bin:$HOME/.local/bin:$PATH"
+# The project environment lives on local disk, not in the checkout on EFS: NFS is
+# slow for thousands of small files, and uv can only hardlink from its cache on the
+# same filesystem. uv sync and uv run read this variable.
+export UV_PROJECT_ENVIRONMENT="$HOME/.venvs/openpois"
+# Activate it so that a plain `python` in a stage command is the project's. It is
+# missing until `openpois-remote.sh setup` has run once.
+if [ -f "$UV_PROJECT_ENVIRONMENT/bin/activate" ]; then
+    # shellcheck disable=SC1091
+    source "$UV_PROJECT_ENVIRONMENT/bin/activate"
 fi
 
 # GitHub access for `git fetch` without the login shell's agent.

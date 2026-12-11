@@ -112,14 +112,14 @@ needed. Check `df` after the downloads and after `make conflate` on the first ru
 | File | Runs | Role |
 |---|---|---|
 | `openpois-remote.sh` | local | The driver. Subcommands `status`, `setup`, `sync <branch>`, `seed`, `run <stage> -- <cmd>`, `watch <log> [s]`, `summary`, `pull <v> [--conflated]`, `push-handoff <round>`, `creds put\|clear`, `prune [--apply]`, `exec '<cmd>'`. Its header is the usage text. |
-| `remote_env.sh` | remote | Prelude for every remote command: mounts EFS if needed, activates conda, sets a `GIT_SSH_COMMAND` for the GitHub key, `cd`s to the repo. |
+| `remote_env.sh` | remote | Prelude for every remote command: mounts EFS if needed, puts `~/.pixi/bin` and `~/.local/bin` on PATH, activates the uv venv (`UV_PROJECT_ENVIRONMENT=~/.venvs/openpois`), sets a `GIT_SSH_COMMAND` for the GitHub key, `cd`s to the repo. |
 | `stage_runner.sh` | remote | Runs one stage under `/usr/bin/time -v` into `~/data/openpois/logs/<stage>_<ts>.log`, between a START line (host, commit, `conflation=`) and a `=== STAGE <name> DONE rc=<n> ===` line. |
 | `run_summary.py` | remote | `conflation/<v>/run_summary.md`: wall time and peak RSS per stage, row counts against the prior version, verdict lines, the drift-gate metrics, disk. |
 | `prune_run.py` | remote | Deletes everything but the carry-forward. Dry run unless `--apply`; refuses `--apply` under WSL. |
 
 **Remote commands never use a login shell.** `~/.profile` on the host starts a new
 `ssh-agent` on every login (and is the only thing that mounts EFS), so a polling loop
-through `bash -lc` would pile up agents. `remote_env.sh` does the EFS mount and the conda
+through `bash -lc` would pile up agents. `remote_env.sh` does the EFS mount and the venv
 activation itself; the driver sends it over stdin ahead of each command.
 
 Layout on the remote, created by `setup`:
@@ -130,9 +130,11 @@ Layout on the remote, created by `setup`:
 ~/repos/openpois           -> ~/efs-mount/repos/OpenPOIs           # handoff + .env.json paths
 ```
 
-With these links `config.yaml` resolves unchanged. `setup` builds the `openpois` env from
-`environment.yml` minus its `openpois==0.0.0` pip line (not on PyPI), installs the
-checkout editable, and runs the tests, as a detached stage. The expected result is the 5
+With these links `config.yaml` resolves unchanged. `setup` (since 2026-12-11; before
+that it built a conda env from `environment.yml`) installs uv and pixi into the home
+folder if missing, installs `osmium-tool` and `tippecanoe` with `pixi global`, builds the
+venv at `~/.venvs/openpois` (local disk, not EFS) with `uv sync --frozen`, and runs the
+tests, as a detached stage. The expected result is the 5
 known stale-mock failures, plus the ZIE test's ~1-in-12 flake.
 
 ### 3.4 Carry-forward

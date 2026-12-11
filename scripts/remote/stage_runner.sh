@@ -27,8 +27,8 @@ conflation=$(python -c \
     echo "=== STAGE $stage START $(date -u +%FT%TZ) host=$(hostname)" \
         "commit=$(git rev-parse --short HEAD) conflation=$conflation ==="
     echo "cmd: $*"
-    # The child re-sources the prelude: shell functions such as `conda activate` do
-    # not cross into a new bash.
+    # The child re-sources the prelude: the EFS mount check, PATH and the venv
+    # activation are set up again in the new bash.
     /usr/bin/time -v bash -c "source $(printf %q "$env_file"); $*"
     rc=$?
     echo "=== STAGE $stage DONE rc=$rc $(date -u +%FT%TZ) ==="
