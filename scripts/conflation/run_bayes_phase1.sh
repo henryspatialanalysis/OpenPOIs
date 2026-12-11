@@ -34,7 +34,7 @@
 # heartbeat watches.
 set -u
 REPO=~/repos/openpois
-PY=~/miniforge3/envs/openpois/bin/python
+PY=${UV_PROJECT_ENVIRONMENT:-$REPO/.venv}/bin/python
 MODE=${MODE:-full}
 # Output directory: override for a new run, e.g.
 #   EVAL=~/data/openpois/conflation/<round version>/calibration_eval_bayes_<date> bash run_bayes_phase1.sh

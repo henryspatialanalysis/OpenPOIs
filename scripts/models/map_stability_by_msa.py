@@ -36,8 +36,7 @@ filled with the weighted ``NO_MSA`` value on the same scale; state lines are bla
 
 Usage
 -----
-    conda activate openpois
-    python scripts/models/map_stability_by_msa.py --model-version 2026-06-05-nationwide-full
+    uv run python scripts/models/map_stability_by_msa.py --model-version 2026-06-05-nationwide-full
 
 Output: ``<model_output>/<model-version>/viz/stability_map_by_msa_<H>yr.png``.
 
@@ -51,10 +50,13 @@ import os
 import sys
 from pathlib import Path
 
-# Point PROJ at the active env's data dir so reprojection (and GDAL's CRS lookups)
-# resolve proj.db on WSL2/conda.
-os.environ.setdefault("PROJ_DATA", str(Path(sys.prefix) / "share" / "proj"))
-os.environ.setdefault("PROJ_LIB", str(Path(sys.prefix) / "share" / "proj"))
+# In a conda env, point PROJ at the env's data dir so reprojection (and GDAL's CRS
+# lookups) resolve proj.db. A uv venv has no share/proj: the pyproj and pyogrio wheels
+# carry their own PROJ data, so leave the variables unset there.
+_proj_dir = Path(sys.prefix) / "share" / "proj"
+if _proj_dir.is_dir():
+    os.environ.setdefault("PROJ_DATA", str(_proj_dir))
+    os.environ.setdefault("PROJ_LIB", str(_proj_dir))
 
 import numpy as np
 import pandas as pd

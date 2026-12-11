@@ -193,16 +193,15 @@ def _run_tippecanoe(
     """
     resolved_bin = tippecanoe_bin or shutil.which("tippecanoe")
     if not resolved_bin:
-        # Conda env bins aren't always on the shell PATH; fall back to the
-        # directory of the current python interpreter (same pattern we use for
-        # osmium in io/osm_snapshot.py).
+        # Fall back to the directory of the current python interpreter (same
+        # pattern we use for osmium in io/osm_snapshot.py).
         env_bin = Path(sys.executable).parent / "tippecanoe"
         if env_bin.exists():
             resolved_bin = str(env_bin)
     if not resolved_bin:
         raise FileNotFoundError(
-            "tippecanoe executable not found on PATH or in the conda env bin. "
-            "Install via `mamba install -c conda-forge tippecanoe -n openpois`."
+            "tippecanoe executable not found on PATH or next to the Python "
+            "interpreter. Install it with `pixi global install tippecanoe`."
         )
 
     cmd = [

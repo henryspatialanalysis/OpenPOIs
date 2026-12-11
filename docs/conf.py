@@ -26,7 +26,7 @@ templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 # Mock heavy imports so Sphinx can parse docstrings without installing the
-# full conda environment in CI.
+# full project environment in CI.
 autodoc_mock_imports = [
     "jax",
     "jaxlib",

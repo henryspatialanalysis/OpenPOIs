@@ -34,7 +34,7 @@ post-filter is applied here — the listed extracts together cover the US +
 inhabited territories footprint (with a small bonus of uninhabited Pacific
 possessions, which contain near-zero POIs).
 
-osmium-tool CLI must be installed (conda install -c conda-forge osmium-tool).
+osmium-tool CLI must be installed (pixi global install osmium-tool).
 
 Note: This module is separate from openpois.io.osm_history_pbf, which fetches
 full-history PBFs for change-rate modeling. This module downloads a current

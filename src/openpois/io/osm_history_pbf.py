@@ -45,7 +45,7 @@ All URLs live on Geofabrik's OAuth-protected internal server and require a
 valid OSM-account cookie jar. Any OSM account grants access; see the README
 section on cookie acquisition for details.
 
-osmium-tool CLI must be installed (conda install -c conda-forge osmium-tool).
+osmium-tool CLI must be installed (pixi global install osmium-tool).
 
 Note: This module is separate from openpois.io.osm_snapshot, which extracts
 the current POI snapshot only.
@@ -116,8 +116,8 @@ CHANGES_SCHEMA = pa.schema([
 
 
 # -----------------------------------------------------------------------------
-# osmium resolution (shared with osm_snapshot; osmium is in conda env bin,
-# not necessarily on PATH)
+# osmium resolution (shared with osm_snapshot): PATH first, then the directory
+# of the running Python interpreter
 # -----------------------------------------------------------------------------
 
 

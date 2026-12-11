@@ -12,14 +12,60 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
 ]
-requires-python = ">=3.10.0"
+requires-python = ">=3.12"
 version = "1.1.0"
+# Runtime imports of src/openpois. The osmium and tippecanoe command-line tools are
+# not Python packages: install them separately (see README).
+dependencies = [
+    "arviz>=1.0",
+    "blackjax>=1.5",
+    "boto3>=1.42",
+    "config-versioned>=0.2",
+    "duckdb>=1.4",
+    "fastprogress>=1.1",
+    "geopandas>=1.1",
+    "jax>=0.10",
+    "numpy>=2.4",
+    "osmium>=4.3",
+    "pandas>=3.0",
+    "plotnine>=0.15",
+    "pyarrow>=23.0",
+    "pygeohash>=3.2",
+    "pyogrio>=0.12",
+    "rapidfuzz>=3.14",
+    "requests>=2.32",
+    "scikit-learn>=1.8",
+    "scipy>=1.17",
+    "shapely>=2.1",
+    "tqdm>=4.67",
+]
+
+[dependency-groups]
+dev = [
+    "flake8>=7.3",
+    "flake8-pyproject>=1.2",
+    "pylint>=4.0",
+    "pytest>=9.0",
+    "pytest-cov>=7.0",
+]
+# Imported only by scripts/ (pipeline drivers, figures, census pulls).
+scripts = [
+    "matplotlib>=3.10",
+    "pygris>=0.2",
+    "pyyaml>=6.0",
+]
+docs = [
+    "furo",
+    "sphinx>=8.2",
+    "sphinx-copybutton",
+]
+
+[tool.uv]
+default-groups = ["dev", "scripts", "docs"]
 
 [project.urls]
 Documentation = "https://github.com/henryspatialanalysis/openpois"

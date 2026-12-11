@@ -1,27 +1,23 @@
-# Export the environment to a yml file
-export_env:
-	@conda env export > environment.yml;
-
-# Build conda environment from the yml file
+# Create or update the project environment (.venv) from uv.lock
 build_env:
-	@conda env create -f environment.yml;
+	@uv sync;
 
-# Install the package to pip
-install_package:
-	@pip install -e .;
+# Re-resolve uv.lock after editing dependencies in pyproject.toml
+lock:
+	@uv lock;
 
 # Run the unit test suite (no network calls, runs in seconds)
 test:
-	@python -m pytest tests/ -v;
+	@uv run pytest tests/ -v;
+
+# Every Python step runs in the project environment through uv. --frozen uses
+# uv.lock as written and never re-resolves mid-pipeline.
+PYTHON := uv run --frozen python
 
 # Lint source code, exploratory scripts, and tests
-# Uses the openpois conda env's binaries regardless of whether it is activated
-CONDA_PYTHON := $(shell conda run -n openpois which python 2>/dev/null || echo python)
-CONDA_BIN := $(dir $(CONDA_PYTHON))
-
 lint:
-	@$(CONDA_BIN)flake8 src/ scripts/ tests/
-	@$(CONDA_BIN)pylint src/openpois/
+	@uv run flake8 src/ scripts/ tests/
+	@uv run pylint src/openpois/
 
 # Build the site for production
 site_build:
@@ -33,21 +29,19 @@ site_dev:
 	@cd site && npm run dev;
 
 # Generate site/public/taxonomy.html from the conflation data CSVs
-# Requires the openpois conda env to be active (for pandas)
 build_taxonomy:
-	@python scripts/build_taxonomy.py;
+	@$(PYTHON) scripts/build_taxonomy.py;
 
 # Full build + local preview: Sphinx docs, Vite production build, then serve
 # Mirrors the GitHub Actions workflow; serves at http://localhost:4173
-# Requires the openpois conda env to be active (for sphinx-build)
 # Uses Python's HTTP server instead of vite preview so /docs/ is served
 # correctly (vite preview uses SPA fallback which swallows directory requests)
 site_preview:
-	@python scripts/build_taxonomy.py
-	@sphinx-build -b html docs docs/_build/html -q
+	@$(PYTHON) scripts/build_taxonomy.py
+	@uv run --frozen sphinx-build -b html docs docs/_build/html -q
 	@cd site && npm run build
 	@cp -r docs/_build/html site/dist/docs
-	@python -m http.server 4173 --directory site/dist;
+	@$(PYTHON) -m http.server 4173 --directory site/dist;
 
 # -----------------------------------------------------------------------------
 # Conflation pipeline (canonical entry point for all national runs)
@@ -132,14 +126,14 @@ $(LOGGED_TARGETS): .SHELLFLAGS := -o pipefail -c
 # incremental run would fetch and exits.
 download_history:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/osm_data/download_history.py \
+	@$(PYTHON) -u scripts/osm_data/download_history.py \
 		$(if $(PLAN),--plan-only,) \
 		2>&1 | tee $(LOG_DIR)/osm_history_$(LOG_TS).log
 
 # QA: the history's last state of each snapshot node must match the snapshot.
 check_history:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/osm_data/check_history_vs_snapshot.py \
+	@$(PYTHON) -u scripts/osm_data/check_history_vs_snapshot.py \
 		2>&1 | tee $(LOG_DIR)/check_history_$(LOG_TS).log
 
 # Rate the OSM snapshot with the production random_effects model (per-POI cell
@@ -148,26 +142,26 @@ check_history:
 # apply_model.py is per-group only and must not be used for it.
 rate:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/osm_snapshot/apply_model_random_effects.py \
+	@$(PYTHON) -u scripts/osm_snapshot/apply_model_random_effects.py \
 		$(if $(MODEL_VERSION),--model-version $(MODEL_VERSION),) $(TEST_FLAG) \
 		2>&1 | tee $(LOG_DIR)/rate_$(LOG_TS).log
 
 build_ghosts:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/conflation/build_ghosts.py \
+	@$(PYTHON) -u scripts/conflation/build_ghosts.py \
 		2>&1 | tee $(LOG_DIR)/build_ghosts_$(LOG_TS).log
 
 conflate_baseline:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/conflation/conflate.py \
+	@$(PYTHON) -u scripts/conflation/conflate.py \
 		--output-suffix=baseline $(TEST_FLAG) \
 		2>&1 | tee $(LOG_DIR)/conflate_baseline_$(LOG_TS).log
-	@$(CONDA_PYTHON) -u scripts/conflation/assign_stable_ids.py $(TEST_FLAG) \
+	@$(PYTHON) -u scripts/conflation/assign_stable_ids.py $(TEST_FLAG) \
 		2>&1 | tee $(LOG_DIR)/assign_stable_ids_$(LOG_TS).log
 
 apply_cd:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/conflation/apply_change_detection.py \
+	@$(PYTHON) -u scripts/conflation/apply_change_detection.py \
 		--baseline-suffix=baseline --output-suffix=cd $(TEST_FLAG) \
 		2>&1 | tee $(LOG_DIR)/apply_cd_$(LOG_TS).log
 
@@ -195,7 +189,7 @@ endif
 export_calibration:
 	@mkdir -p $(LOG_DIR)
 ifeq ($(TEST),)
-	@$(CONDA_PYTHON) -u scripts/conflation/export_bayes_curves.py --overwrite \
+	@$(PYTHON) -u scripts/conflation/export_bayes_curves.py --overwrite \
 		2>&1 | tee $(LOG_DIR)/export_calibration_$(LOG_TS).log
 else
 	@echo "TEST=1: skipping the curve export (applying the existing curves)"
@@ -203,14 +197,14 @@ endif
 
 apply_calibration:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/conflation/apply_calibration.py \
+	@$(PYTHON) -u scripts/conflation/apply_calibration.py \
 		--input-suffix=cd --output-suffix="" $(TEST_FLAG) \
 		2>&1 | tee $(LOG_DIR)/apply_calibration_$(LOG_TS).log
 
 calibrate: fit_calibration export_calibration apply_calibration
-	@$(CONDA_PYTHON) -u scripts/conflation/plot_calibration.py \
+	@$(PYTHON) -u scripts/conflation/plot_calibration.py \
 		2>&1 | tee $(LOG_DIR)/plot_calibration_$(LOG_TS).log
-	@$(CONDA_PYTHON) -u scripts/conflation/ht_review.py \
+	@$(PYTHON) -u scripts/conflation/ht_review.py \
 		2>&1 | tee $(LOG_DIR)/ht_review_$(LOG_TS).log
 
 # Curve-reuse month: copy PRIOR's curves into this version's calibration/ instead of
@@ -219,7 +213,7 @@ calibrate: fit_calibration export_calibration apply_calibration
 reuse_calibration:
 	@test -n "$(PRIOR)" || { echo "Pass PRIOR=<prior conflation version>" >&2; exit 2; }
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/conflation/reuse_calibration.py --prior $(PRIOR) \
+	@$(PYTHON) -u scripts/conflation/reuse_calibration.py --prior $(PRIOR) \
 		$(if $(OVERWRITE),--overwrite,) \
 		2>&1 | tee $(LOG_DIR)/reuse_calibration_$(LOG_TS).log
 
@@ -228,7 +222,7 @@ reuse_calibration:
 # of 0 / 1 must not be re-scaled by the curves. A missing CSV is a no-op.
 apply_manual_overrides:
 	@mkdir -p $(LOG_DIR)
-	@$(CONDA_PYTHON) -u scripts/conflation/apply_manual_overrides.py \
+	@$(PYTHON) -u scripts/conflation/apply_manual_overrides.py \
 		$(TEST_FLAG) \
 		2>&1 | tee $(LOG_DIR)/apply_manual_overrides_$(LOG_TS).log
 
@@ -247,12 +241,12 @@ conflate_reuse:
 	@$(MAKE) reuse_calibration PRIOR=$(PRIOR) OVERWRITE=$(OVERWRITE)
 	@$(MAKE) conflate_to_cd
 	@$(MAKE) apply_calibration
-	@$(CONDA_PYTHON) -u scripts/conflation/plot_calibration.py \
+	@$(PYTHON) -u scripts/conflation/plot_calibration.py \
 		2>&1 | tee $(LOG_DIR)/plot_calibration_$(LOG_TS).log
-	@$(CONDA_PYTHON) -u scripts/conflation/ht_review.py \
+	@$(PYTHON) -u scripts/conflation/ht_review.py \
 		2>&1 | tee $(LOG_DIR)/ht_review_$(LOG_TS).log
 	@$(MAKE) apply_manual_overrides
-	@$(CONDA_PYTHON) -u scripts/conflation/summarize.py \
+	@$(PYTHON) -u scripts/conflation/summarize.py \
 		2>&1 | tee $(LOG_DIR)/summarize_$(LOG_TS).log
 
 conflate: build_ghosts conflate_baseline apply_cd calibrate apply_manual_overrides
