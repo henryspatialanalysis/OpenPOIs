@@ -41,6 +41,7 @@ dependencies = [
     "scikit-learn>=1.8",
     "scipy>=1.17",
     "shapely>=2.1",
+    "tldextract>=5.4.0",
     "tqdm>=4.67",
 ]
 
