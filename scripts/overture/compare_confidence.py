@@ -134,6 +134,23 @@ def _parse_args() -> argparse.Namespace:
         "lexicographically largest other version present on disk.",
     )
     parser.add_argument(
+        "--prior-path",
+        default = None,
+        help = "Compare against this parquet instead of a prior snapshot "
+        "version: it needs overture_id and confidence, and the taxonomy "
+        "columns are optional (without them each POI takes its current "
+        "label, and only ids present in the current release are kept). Use "
+        "for a cumulative check against the release a set of calibration "
+        "curves was fit on. Outputs get the --output-tag.",
+    )
+    parser.add_argument(
+        "--output-tag",
+        default = None,
+        help = "Inserted into the output file names "
+        "(confidence_comparison_<tag>_metrics.csv), so a one-off comparison "
+        "does not overwrite the month-over-month files the drift gate reads.",
+    )
+    parser.add_argument(
         "--min-label-n",
         type = int,
         default = 5_000,
@@ -267,11 +284,20 @@ def main() -> None:
         "directories", "snapshot_overture", "files", "snapshot"
     )
     current_version = args.current_version
-    prior_version = args.prior_version or _default_prior_version(
-        root, current_version, file_name,
-    )
     current_path = _snapshot_path(root, current_version, file_name)
-    prior_path = _snapshot_path(root, prior_version, file_name)
+    if args.prior_path:
+        prior_path = Path(args.prior_path).expanduser()
+        if not prior_path.exists():
+            raise FileNotFoundError(f"No prior parquet at {prior_path}")
+        prior_version = prior_path.stem
+    else:
+        prior_version = args.prior_version or _default_prior_version(
+            root, current_version, file_name,
+        )
+        prior_path = _snapshot_path(root, prior_version, file_name)
+    stem = "confidence_comparison" + (
+        f"_{args.output_tag}" if args.output_tag else ""
+    )
     viz_dir = root / current_version / "viz"
     viz_dir.mkdir(parents = True, exist_ok = True)
     print(
@@ -288,10 +314,29 @@ def main() -> None:
         f"SET threads = {config.get('download', 'overture', 'duckdb', 'threads')}"
     )
 
-    tuples = _label_distinct_tuples(con, [prior_path, current_path])
+    prior_cols = set(
+        con.execute(
+            f"SELECT * FROM read_parquet('{prior_path}') LIMIT 0"
+        ).df().columns
+    )
+    prior_has_levels = set(LEVELS) <= prior_cols
+    tuples = _label_distinct_tuples(
+        con, [prior_path, current_path] if prior_has_levels else [current_path],
+    )
     con.register("tuple_labels", tuples)
-    n_prior = _register_release(con, "rel_prior", prior_path)
     n_current = _register_release(con, "rel_current", current_path)
+    if prior_has_levels:
+        n_prior = _register_release(con, "rel_prior", prior_path)
+    else:
+        # No taxonomy on the prior side: label it by the current release.
+        print("Prior parquet has no taxonomy columns; using current labels.")
+        con.execute(
+            "CREATE TEMP TABLE rel_prior AS "
+            "SELECT p.overture_id, c.shared_label, p.confidence "
+            f"FROM read_parquet('{prior_path}') p "
+            "JOIN rel_current c USING (overture_id)"
+        )
+        n_prior = con.execute("SELECT count(*) FROM rel_prior").fetchone()[0]
 
     matched = con.execute(
         "SELECT b.shared_label, a.shared_label AS prior_label, "
@@ -340,7 +385,7 @@ def main() -> None:
     metrics_df = pd.DataFrame(
         {"metric": list(metrics), "value": list(metrics.values())}
     )
-    metrics_path = viz_dir / "confidence_comparison_metrics.csv"
+    metrics_path = viz_dir / f"{stem}_metrics.csv"
     metrics_df.to_csv(metrics_path, index = False)
 
     # -- Per-label metrics -----------------------------------------
@@ -356,7 +401,7 @@ def main() -> None:
         .sort_values("rmse", ascending = False)
         .reset_index()
     )
-    by_label_path = viz_dir / "confidence_comparison_by_label.csv"
+    by_label_path = viz_dir / f"{stem}_by_label.csv"
     by_label.to_csv(by_label_path, index = False)
 
     # -- Printed summary -------------------------------------------
@@ -403,7 +448,7 @@ def main() -> None:
         "Overture confidence drift, matched GERS ids",
         fontsize = plt.rcParams["font.size"] * 1.44,
     )
-    overall_path = viz_dir / "confidence_comparison_overall.png"
+    overall_path = viz_dir / f"{stem}_overall.png"
     fig.savefig(overall_path, dpi = 300, bbox_inches = "tight")
     plt.close(fig)
 
@@ -439,7 +484,7 @@ def main() -> None:
         fontsize = plt.rcParams["font.size"] * 1.44,
     )
     fig.tight_layout()
-    by_label_png = viz_dir / "confidence_comparison_by_label.png"
+    by_label_png = viz_dir / f"{stem}_by_label.png"
     fig.savefig(by_label_png, dpi = 300, bbox_inches = "tight")
     plt.close(fig)
 
