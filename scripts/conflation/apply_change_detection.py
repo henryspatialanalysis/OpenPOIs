@@ -106,6 +106,16 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--centroid-survivors-only",
+        action = "store_true",
+        help = (
+            "Measure survivor distance to centroids only, overriding "
+            "suppress_if_current_survivor.measure_to_outline. Write a "
+            "counterfactual with --output-suffix to see which demotions the "
+            "outline rule removes."
+        ),
+    )
+    parser.add_argument(
         "--no-survivor-filter",
         action = "store_true",
         help = (
@@ -145,6 +155,10 @@ def main() -> None:
         survivor_filter = dict(survivor_filter)
         survivor_filter["enabled"] = False
         print("Current-OSM-survivor filter disabled for this run.")
+    if args.centroid_survivors_only:
+        survivor_filter = dict(survivor_filter)
+        survivor_filter["measure_to_outline"] = False
+        print("Survivor filter measures to centroids only for this run.")
 
     max_ghost_age_years = cd_cfg.get("max_ghost_age_years")
     max_ghost_age_years = (
