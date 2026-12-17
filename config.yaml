@@ -667,6 +667,12 @@ conflation:
       # rather than only the rated POIs, so building ways count as
       # survivors. false falls back to the rated snapshot.
       use_full_snapshot: true
+      # Measure a named polygon's distance to its outline (0 inside), not only
+      # its centroid (2026-12-17). Campuses redrawn as areas left the old
+      # school node as a ghost while the area's centroid sat > 150 m away: 6 of
+      # 11 School/University demotions in the 2026-11-24 sample were still
+      # open. false restores the centroid-only rule.
+      measure_to_outline: true
   # Hand-curated confidence pins, applied by apply_manual_overrides.py as
   # the LAST stage of `make conflate` (after calibration, so a forced
   # conf_mean is never re-scaled). CSV columns: unified_id, overture_id,

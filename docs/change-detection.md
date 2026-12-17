@@ -215,6 +215,16 @@ does three things:
    Hall). Implemented via DuckDB centroid extraction + sklearn `BallTree`
    haversine query; the rated-snapshot version cost ~90 s nationwide, ~3-5 GB
    peak memory — expect the tree to roughly double on the full snapshot.
+   Since 2026-12-17 a named polygon also counts when its **outline** is within
+   150 m (0 when the Overture point is inside it;
+   `suppress_if_current_survivor.measure_to_outline`). Schools redrawn as
+   campus areas left the old node as a ghost while the area's centroid sat
+   more than 150 m away: 6 of 11 School/University demotions in the
+   2026-11-24 precision sample were such campuses, still open. The second
+   pass runs only on matches the centroid pass kept, loads named polygons in
+   the matches' bounding box, prefilters with a shapely `STRtree`, applies the
+   name gate, then measures the distance in an azimuthal equidistant
+   projection centred on each Overture point.
 
    **Ghost age.** Before matching, ghosts whose `event_timestamp` is older
    than `max_ghost_age_years` (3) are dropped. Pre-2021 deletions were 90%
@@ -274,6 +284,7 @@ Under `conflation.change_detection` in [config.yaml](../config.yaml):
 | `suppress_if_current_survivor.radius_m` | `150` | R1 search radius (meters); `50` until 2026-09-24. |
 | `suppress_if_current_survivor.name_similarity_threshold` | `70` | R1 token_set_ratio gate (normalised names). |
 | `suppress_if_current_survivor.use_full_snapshot` | `true` | R1 candidates come from the full filtered `osm_snapshot.parquet` (nodes + ways + relations); `false` uses the rated snapshot only. |
+| `suppress_if_current_survivor.measure_to_outline` | `true` | R1 measures a named polygon's distance to its outline, not only its centroid (since 2026-12-17); `false` restores the centroid-only rule. |
 | `conflation.manual_overrides.enabled` / `.path` | `true` / `null` | Stage 5. `null` resolves the versioned `directories.manual_overrides` CSV; a missing file is a no-op. |
 
 ## Validation

@@ -268,6 +268,80 @@ def test_survivor_with_a_different_name_does_not_suppress(tmp_path):
     assert n_dropped == 0
 
 
+def _campus_snapshot(tmp_path, edge_m, depth_m = 520.0, name = "Lincoln High School"):
+    """A named campus polygon whose near edge is ``edge_m`` north of the
+    Overture point and which extends ``depth_m`` further north, so its
+    centroid sits about ``edge_m + depth_m / 2`` away."""
+    south = _pt(0.0, edge_m).y
+    north = _pt(0.0, edge_m + depth_m).y
+    campus = box(_pt(-150.0, 0.0).x, south, _pt(150.0, 0.0).x, north)
+    gdf = gpd.GeoDataFrame(
+        {"source": ["osm"], "osm_id": [20], "osm_type": ["way"], "name": [name]},
+        geometry = [campus], crs = "EPSG:4326",
+    )
+    path = tmp_path / "osm_snapshot.parquet"
+    gdf.to_parquet(path)
+    return path
+
+
+def _school():
+    return _overture([{"name": "Lincoln High School", "shared_label": "School"}])
+
+
+def test_campus_outline_40m_away_suppresses_when_measured_to_outline(tmp_path):
+    kept, n_dropped = apply_current_survivor_filter(
+        _one_match(), _school(),
+        snapshot_path = _campus_snapshot(tmp_path, edge_m = 40.0),
+        radius_m = 150.0, name_similarity_threshold = 70.0,
+        measure_to_outline = True, verbose = False,
+    )
+    assert n_dropped == 1
+    assert kept.empty
+
+
+def test_campus_with_centroid_300m_away_is_missed_by_centroid_rule(tmp_path):
+    kept, n_dropped = apply_current_survivor_filter(
+        _one_match(), _school(),
+        snapshot_path = _campus_snapshot(tmp_path, edge_m = 40.0),
+        radius_m = 150.0, name_similarity_threshold = 70.0,
+        measure_to_outline = False, verbose = False,
+    )
+    assert n_dropped == 0
+    assert len(kept) == 1
+
+
+def test_campus_outline_200m_away_does_not_suppress(tmp_path):
+    kept, n_dropped = apply_current_survivor_filter(
+        _one_match(), _school(),
+        snapshot_path = _campus_snapshot(tmp_path, edge_m = 200.0),
+        radius_m = 150.0, name_similarity_threshold = 70.0,
+        measure_to_outline = True, verbose = False,
+    )
+    assert n_dropped == 0
+
+
+def test_point_inside_a_same_name_campus_suppresses(tmp_path):
+    kept, n_dropped = apply_current_survivor_filter(
+        _one_match(), _school(),
+        snapshot_path = _campus_snapshot(tmp_path, edge_m = -100.0, depth_m = 900.0),
+        radius_m = 150.0, name_similarity_threshold = 70.0,
+        measure_to_outline = True, verbose = False,
+    )
+    assert n_dropped == 1
+
+
+def test_differently_named_campus_does_not_suppress(tmp_path):
+    kept, n_dropped = apply_current_survivor_filter(
+        _one_match(), _school(),
+        snapshot_path = _campus_snapshot(
+            tmp_path, edge_m = 40.0, name = "Riverside Golf Course",
+        ),
+        radius_m = 150.0, name_similarity_threshold = 70.0,
+        measure_to_outline = True, verbose = False,
+    )
+    assert n_dropped == 0
+
+
 # --- Ghost age --------------------------------------------------------------
 
 def test_filter_ghosts_by_age_drops_a_four_year_old_ghost():

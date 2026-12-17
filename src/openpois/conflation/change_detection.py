@@ -322,10 +322,19 @@ def apply_current_survivor_filter(
     name_similarity_threshold: float,
     test_bbox: dict | None = None,
     query_chunk_size: int = 50_000,
+    measure_to_outline: bool = False,
     verbose: bool = True,
 ) -> tuple[pd.DataFrame, int]:
     """Drop shadow matches where the POI is still present in the live
     OSM snapshot under a different geometry / spelling.
+
+    With ``measure_to_outline``, a named polygon (a way or relation area)
+    also counts as a survivor when its *outline* is within ``radius_m``
+    (0 when the Overture point is inside it), not only its centroid. A
+    school or campus redrawn as an area can have its centroid well over
+    150 m from the old node while the grounds reach the Overture point:
+    6 of 11 School/University demotions in the 2026-11-24 precision sample
+    were such campuses, still open. See ``_outline_survivors``.
 
     For each Overture row in ``matches``, find the live-snapshot
     elements within ``radius_m`` and check whether any name token-set-
@@ -507,8 +516,28 @@ def apply_current_survivor_filter(
     if verbose:
         print(
             f"    Scored {n_pairs_scored:,} name-similarity pairs; "
-            f"R1 suppressed: {len(suppress_idx_set)}"
+            f"R1 suppressed (centroid): {len(suppress_idx_set)}"
         )
+
+    if measure_to_outline:
+        remaining = np.array(
+            [i for i in range(len(matches)) if i not in suppress_idx_set],
+            dtype = int,
+        )
+        n_before = len(suppress_idx_set)
+        suppress_idx_set |= _outline_survivors(
+            remaining,
+            ov_lons = ov_lons, ov_lats = ov_lats, ov_names = ov_names,
+            snapshot_path = snapshot_path, radius_m = radius_m,
+            name_similarity_threshold = name_similarity_threshold,
+            test_bbox = test_bbox, name_cache = snap_norm_cache,
+            verbose = verbose,
+        )
+        if verbose:
+            print(
+                f"    R1 suppressed (polygon outline, not by centroid): "
+                f"{len(suppress_idx_set) - n_before}"
+            )
 
     if not suppress_idx_set:
         return matches.copy(), 0
@@ -518,6 +547,120 @@ def apply_current_survivor_filter(
     keep_mask[suppress_idx_arr] = False
     kept = matches.loc[keep_mask].reset_index(drop = True)
     return kept, int(len(suppress_idx_set))
+
+
+def _outline_survivors(
+    candidates: np.ndarray,
+    *,
+    ov_lons: np.ndarray,
+    ov_lats: np.ndarray,
+    ov_names: np.ndarray,
+    snapshot_path: Path,
+    radius_m: float,
+    name_similarity_threshold: float,
+    test_bbox: dict | None,
+    name_cache: dict[str, str],
+    verbose: bool,
+) -> set[int]:
+    """Indices in ``candidates`` with a same-name snapshot polygon whose
+    outline lies within ``radius_m`` of the Overture point.
+
+    Only named POLYGON / MULTIPOLYGON rows are loaded, restricted to the
+    bounding box of the candidate points padded by the radius. A shapely
+    STRtree prefilter on a latitude-aware degree box finds nearby polygons;
+    the name gate runs before the exact distance, which is measured in an
+    azimuthal equidistant projection centred on the Overture point (exact
+    at the centre, so the 150 m gate holds anywhere in the US).
+    """
+    import shapely
+    from pyproj import Transformer
+
+    if len(candidates) == 0:
+        return set()
+    c_lons = ov_lons[candidates]
+    c_lats = ov_lats[candidates]
+    pad_lat = radius_m / 110_000.0
+    pad_lon = radius_m / (
+        110_000.0 * np.maximum(np.cos(np.deg2rad(np.abs(c_lats))), 0.05)
+    )
+    xmin = float(np.min(c_lons - pad_lon))
+    xmax = float(np.max(c_lons + pad_lon))
+    ymin = float(np.min(c_lats - pad_lat))
+    ymax = float(np.max(c_lats + pad_lat))
+    if test_bbox is not None:
+        xmin = max(xmin, test_bbox["xmin"])
+        xmax = min(xmax, test_bbox["xmax"])
+        ymin = max(ymin, test_bbox["ymin"])
+        ymax = min(ymax, test_bbox["ymax"])
+
+    con = duckdb.connect()
+    try:
+        con.execute("INSTALL spatial; LOAD spatial;")
+        polys = con.execute(f"""
+            SELECT name, ST_AsWKB(geometry) AS wkb
+            FROM read_parquet('{snapshot_path}')
+            WHERE COALESCE(name, '') <> ''
+              AND ST_GeometryType(geometry) IN ('POLYGON', 'MULTIPOLYGON')
+              AND ST_XMax(geometry) >= {xmin} AND ST_XMin(geometry) <= {xmax}
+              AND ST_YMax(geometry) >= {ymin} AND ST_YMin(geometry) <= {ymax}
+        """).fetch_df()
+    finally:
+        con.close()
+    if verbose:
+        print(f"    Outline pass: {len(polys):,} named polygons in scope")
+    if polys.empty:
+        return set()
+
+    geoms = shapely.from_wkb(
+        [bytes(b) for b in polys["wkb"]]
+    )
+    poly_names = polys["name"].to_numpy()
+    del polys
+    tree = shapely.STRtree(geoms)
+    boxes = shapely.box(
+        c_lons - pad_lon, c_lats - pad_lat, c_lons + pad_lon, c_lats + pad_lat,
+    )
+    q_idx, p_idx = tree.query(boxes, predicate = "intersects")
+
+    found: set[int] = set()
+    n_measured = 0
+    for qi, pi in zip(q_idx, p_idx):
+        global_i = int(candidates[qi])
+        if global_i in found:
+            continue
+        ov_name = ov_names[global_i]
+        raw = poly_names[pi]
+        if not ov_name or not raw:
+            continue
+        poly_name = name_cache.get(raw)
+        if poly_name is None:
+            poly_name = normalise_name(raw)
+            name_cache[raw] = poly_name
+        if not poly_name or (
+            fuzz.token_set_ratio(ov_name, poly_name) < name_similarity_threshold
+        ):
+            continue
+        lon, lat = float(c_lons[qi]), float(c_lats[qi])
+        to_local = Transformer.from_crs(
+            "EPSG:4326",
+            f"+proj=aeqd +lat_0={lat} +lon_0={lon} +units=m +datum=WGS84",
+            always_xy = True,
+        )
+        local = shapely.transform(
+            geoms[pi],
+            lambda xy, tr = to_local: np.column_stack(
+                tr.transform(xy[:, 0], xy[:, 1])
+            ),
+        )
+        n_measured += 1
+        if shapely.distance(local, shapely.Point(0.0, 0.0)) <= radius_m:
+            found.add(global_i)
+    if verbose:
+        print(
+            f"    Outline pass: {len(q_idx):,} box hits, "
+            f"{n_measured:,} same-name distances measured"
+        )
+    return found
 
 
 # Audit column (name, pyarrow type) specs for the change-detection
@@ -863,6 +1006,9 @@ def apply_shadow_match(
                 survivor_filter.get("name_similarity_threshold", 70)
             ),
             test_bbox = test_bbox,
+            measure_to_outline = bool(
+                survivor_filter.get("measure_to_outline", False)
+            ),
             verbose = verbose,
         )
         if verbose:
