@@ -77,15 +77,19 @@ waits on Nat.
    calibration stage live in
    [docs/confidence-calibration.md](../../docs/confidence-calibration.md) ("Curves do
    not transport across releases"). Also run
-   `python scripts/overture/compare_taxonomy.py --strict` **before** bumping config /
-   downloading — it is the schema + crosswalk-drift pre-flight (see
-   [docs/taxonomy-setup.md](../../docs/taxonomy-setup.md)).
+   `python scripts/overture/compare_taxonomy.py --strict` **before** downloading — it is the schema + crosswalk-drift pre-flight (see
+   [docs/taxonomy-setup.md](../../docs/taxonomy-setup.md)). Once `versions.snapshot_overture` is bumped, its default prior snapshot is the
+   new (not yet downloaded) one and the month-over-month diff is skipped without an
+   error, so pass the prior month explicitly:
+   `--prior-snapshot ~/data/openpois/snapshots/overture/<prior>/overture_snapshot.parquet`.
 
    **Gotcha — interrupted snapshot runs**: all 4 extracts share `~/data/openpois/snapshots/osm/<v>/parse_chunks/`. If a run dies between extracts, leftover chunks from extract N may be silently mistaken for extract N+1's parsed output on resume (the parser short-circuits on existing chunks). Before resuming an interrupted snapshot run, nuke the work dir:
    ```bash
    rm -rf ~/data/openpois/snapshots/osm/{version}/parse_chunks/
    ```
    This forces a clean re-parse of whichever extract was in flight; completed extracts (which write their own per-extract intermediate parquet next to the final output) are still skipped.
+
+   **Gotcha — a resume re-parses every extract.** Only the download and the osmium filter are skipped for an extract that already finished; the pyosmium parse runs again for each of the four, so a resume costs most of the original run. Leave `download.osm.overwrite_download` at `false` for a resume: `true` re-downloads the 12 GB US PBF too.
 
    **After both the snapshot and history finish, run `make check_history`**: history vs snapshot node QA, PASS at ≥ 99.5% timestamp match (see [skills/verify-pipeline-run](../verify-pipeline-run/SKILL.md)).
 
