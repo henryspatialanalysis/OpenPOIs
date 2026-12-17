@@ -147,20 +147,46 @@ cmd_run() {
 # Heartbeat for a Monitor: one line per interval. Ends on the runner's DONE line,
 # on the runner exiting without one, or after three failed SSH polls. New error
 # lines are reported as they appear but do not end the watch, since the DONE line
-# carries the exit code either way.
+# carries the exit code either way. Each heartbeat shows the CPU the stage's process
+# tree used since the last poll (100% = one core). When the log has not grown for
+# OPENPOIS_STALL_MIN minutes (default 60) while the runner is up, a "no progress"
+# line is printed each poll; it does not end the watch, since some stages are quiet
+# for a long time, but near-zero CPU alongside it means the stage is stuck.
 cmd_watch() {
     local log=${1:?usage: watch <log> [seconds]} interval=${2:-1800}
-    local out state errors finished last seen=0 ssh_fails=0 polls=0
+    local stall_min=${OPENPOIS_STALL_MIN:-60}
+    local out state errors finished size cpu last seen=0 ssh_fails=0 polls=0
+    local now prev_size=-1 changed_at prev_cpu=-1 prev_t=0 cpu_pct stalled
+    changed_at=$(date +%s)
     while true; do
         polls=$((polls + 1))
         if out=$(remote "
             f=$(printf %q "$log")
-            [ -f \"\$f\" ] || { echo 'NOLOG|0||'; exit 0; }
-            pgrep -f \"[s]tage_runner.sh \$f\" > /dev/null && up=up || up=DOWN
+            [ -f \"\$f\" ] || { echo 'NOLOG|0||0|0|'; exit 0; }
+            pid=\$(pgrep -f \"[s]tage_runner.sh \$f\" | head -1)
+            cpu=0
+            if [ -n \"\$pid\" ]; then
+                up=up
+                # The runner and all its descendants; utime+stime+cutime+cstime.
+                pids=\$pid frontier=\$pid
+                while [ -n \"\$frontier\" ]; do
+                    next=\$(for p in \$frontier; do pgrep -P \"\$p\"; done)
+                    pids=\"\$pids \$next\"
+                    frontier=\$next
+                done
+                tck=\$(getconf CLK_TCK)
+                cpu=\$(for p in \$pids; do
+                        sed 's/^.*) //' /proc/\$p/stat 2> /dev/null
+                    done | awk -v t=\"\$tck\" '{s += \$12 + \$13 + \$14 + \$15}
+                        END {printf \"%d\", s / t}')
+            else
+                up=DOWN
+            fi
+            size=\$(stat -c %s \"\$f\")
             n=\$(grep -cE 'Traceback|Killed|MemoryError|FAILED|Error:' \"\$f\" || true)
             fin=\$(grep -m1 -E '^=== STAGE .* DONE' \"\$f\" || true)
             last=\$(grep -vE '^\s*$|^\t' \"\$f\" | tail -1 | sed 's/^ *//' | cut -c1-160)
-            echo \"\$up|\$n|\$fin|\$last\""); then
+            echo \"\$up|\$n|\$fin|\$size|\$cpu|\$last\""); then
             ssh_fails=0
         else
             ssh_fails=$((ssh_fails + 1))
@@ -169,7 +195,8 @@ cmd_watch() {
             sleep 60
             continue
         fi
-        IFS='|' read -r state errors finished last <<< "$out"
+        IFS='|' read -r state errors finished size cpu last <<< "$out"
+        now=$(date +%s)
         if [[ $errors -gt $seen ]]; then
             echo "[$(date -u +%H:%M)] $((errors - seen)) new error line(s): see $log"
             seen=$errors
@@ -186,7 +213,21 @@ cmd_watch() {
             echo "[$(date -u +%H:%M)] log never appeared: $log"
             break
         fi
-        echo "[$(date -u +%H:%M)] $state | $last"
+        cpu_pct=-
+        if [[ $prev_cpu -ge 0 && $now -gt $prev_t ]]; then
+            cpu_pct="$(( (cpu - prev_cpu) * 100 / (now - prev_t) ))%"
+        fi
+        prev_cpu=$cpu
+        prev_t=$now
+        if [[ $size != "$prev_size" ]]; then
+            prev_size=$size
+            changed_at=$now
+        fi
+        echo "[$(date -u +%H:%M)] $state | cpu $cpu_pct | $last"
+        stalled=$(( (now - changed_at) / 60 ))
+        if [[ $state == up && $stalled -ge $stall_min ]]; then
+            echo "[$(date -u +%H:%M)] no progress for $stalled min (cpu $cpu_pct): $log"
+        fi
         sleep "$interval"
     done
 }
