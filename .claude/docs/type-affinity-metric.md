@@ -307,3 +307,22 @@ earn type credit.
   assist merging of large-scale administrative records. *American Political
   Science Review* 113(2). (`fastLink`)
 - Splink, UK Ministry of Justice — https://moj-analytical-services.github.io/splink/
+
+
+## Split labels keep their parent's scores for one release (2026-12-17)
+
+When a label is split out of another, its first table is built from the few
+identifier-confirmed pairs it already has, and row-max normalisation plus
+shrinkage pull its cells below what the same POIs scored under the parent.
+Splitting Department Store out of Clothing Store (2026-11) dropped Supermarket ×
+Department Store from 0.419 to 0.316, and up to 349 of 1,628 October
+Supermarket × department_store matches (mostly Walmart) were lost.
+
+`conflation.type_affinity_split_floor` maps a child label to its parent and the
+last conflation version the floor applies to. `build_type_affinity.py` raises
+each (X, child) and (child, X) cell to the parent's pre-split value, read from
+`src/openpois/conflation/data/type_affinity_floor.csv` (the parent's rows of the
+last table before the split, commit `49ca8ed^`, with the parent renamed to the
+child on every side). The parent's identity row becomes the child's identity
+row, so child × parent keeps its own score. After `until_conflation` the
+builder prints that the floor has expired and skips it; then delete the entry.

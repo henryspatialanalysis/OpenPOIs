@@ -68,3 +68,54 @@ def test_relabel_new_only_touches_new_labels(tmp_path):
         {"Bakery", "Other Shop", "Cafe", "Small Grocery"},
     )
     assert none.empty
+
+
+def _table(rows):
+    return pd.DataFrame(
+        rows, columns = ["osm_label", "overture_label", "affinity", "s_lin",
+                         "s_emp", "n_confirmed"],
+    )
+
+
+_FLOOR = pd.DataFrame({
+    "child": ["Department Store"] * 3,
+    "osm_label": ["Supermarket", "Department Store", "Department Store"],
+    "overture_label": ["Department Store", "Jewelry Store", "Discount Store"],
+    "floor": [0.4188, 0.8056, 0.30],
+})
+_SPLITS = {"Department Store": {"parent": "Clothing Store",
+                                "until_conflation": "20261217"}}
+
+
+def test_split_floor_raises_low_cells_and_adds_missing_ones():
+    out = _table([
+        ("Supermarket", "Department Store", 0.3162, 0.3162, 0.1157, 1367),
+        ("Department Store", "Discount Store", 0.6069, 0.3049, 0.6219, 2012),
+    ])
+    got, messages = bta.apply_split_floor(out, _FLOOR, _SPLITS, "20261217")
+    cell = got.set_index(["osm_label", "overture_label"]).affinity
+    assert cell[("Supermarket", "Department Store")] == pytest.approx(0.4188)
+    assert cell[("Department Store", "Jewelry Store")] == pytest.approx(0.8056)
+    # A cell already above its floor is left alone.
+    assert cell[("Department Store", "Discount Store")] == pytest.approx(0.6069)
+    assert "raised 2 cells" in messages[0]
+    assert got.n_confirmed.dtype.kind == "i"
+
+
+def test_split_floor_expires_after_its_version():
+    out = _table([
+        ("Supermarket", "Department Store", 0.3162, 0.3162, 0.1157, 1367),
+    ])
+    got, messages = bta.apply_split_floor(out, _FLOOR, _SPLITS, "20270115")
+    assert got.affinity.iloc[0] == pytest.approx(0.3162)
+    assert "expired" in messages[0]
+
+
+def test_split_floor_refuses_a_child_without_rows():
+    with pytest.raises(SystemExit):
+        bta.apply_split_floor(
+            _table([]), _FLOOR,
+            {"Small Grocery": {"parent": "Supermarket",
+                               "until_conflation": "20261217"}},
+            "20261217",
+        )

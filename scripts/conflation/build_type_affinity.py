@@ -40,6 +40,10 @@ Config keys used (config.yaml):
     conflation.type_affinity_prior_parents — OSM-only label -> the label whose
         hierarchy prior it inherits (an OSM-only label has no Overture category,
         so without this its type score is 0 against every Overture label)
+    conflation.type_affinity_split_floor — a label split out of another
+        (Department Store from Clothing Store, 2026-11) keeps its parent's
+        pre-split affinities as a floor until a given conflation version, read
+        from src/openpois/conflation/data/type_affinity_floor.csv
 
 Output:
     src/openpois/conflation/data/type_affinity.csv
@@ -150,6 +154,60 @@ def _build_prior(tup: pd.DataFrame) -> dict[tuple[str, str], float]:
             if best > 0:
                 out[(a, b)] = best
     return out
+
+
+FLOOR_PATH = Path(__file__).resolve().parents[2] / (
+    "src/openpois/conflation/data/type_affinity_floor.csv"
+)
+
+
+def apply_split_floor(
+    out: pd.DataFrame, floor: pd.DataFrame, splits: dict, conflation_version: str,
+) -> tuple[pd.DataFrame, list[str]]:
+    """Raise each cell of a newly split label to its parent's pre-split value.
+
+    ``floor`` has columns ``child, osm_label, overture_label, floor``: the
+    parent's rows from the last table before the split, with the parent renamed
+    to the child on every side it appears. ``splits`` maps child ->
+    ``{parent, until_conflation}``; a split applies while
+    ``conflation_version <= until_conflation`` and is skipped (with a message)
+    after. A split label starts with few identifier-confirmed pairs of its own,
+    so row-max normalisation and shrinkage pull its cells below what the same
+    POIs scored under the parent: Supermarket x Department Store fell from 0.419
+    to 0.316 and up to 349 Walmart matches were lost in 2026-11.
+
+    Returns the updated table and one log line per split.
+    """
+    out = out.copy()
+    messages = []
+    for child, spec in (splits or {}).items():
+        until = str(spec["until_conflation"])
+        if str(conflation_version) > until:
+            messages.append(
+                f"  split floor for {child} expired after {until}; not applied "
+                "(remove it from conflation.type_affinity_split_floor)"
+            )
+            continue
+        rows = floor[floor["child"] == child]
+        if rows.empty:
+            raise SystemExit(f"No floor rows for split label {child!r}")
+        merged = out.merge(
+            rows[["osm_label", "overture_label", "floor"]],
+            on = ["osm_label", "overture_label"], how = "outer",
+        )
+        raised = merged["floor"].notna() & (
+            merged["affinity"].isna() | (merged["affinity"] < merged["floor"])
+        )
+        merged.loc[raised, "affinity"] = merged.loc[raised, "floor"]
+        for col in ("s_lin", "s_emp"):
+            merged[col] = merged[col].fillna(0.0)
+        merged["n_confirmed"] = merged["n_confirmed"].fillna(0).astype(int)
+        out = merged.drop(columns = ["floor"])
+        messages.append(
+            f"  split floor for {child} (from {spec['parent']}, until "
+            f"{until}): raised {int(raised.sum())} cells"
+        )
+    return out, messages
 
 
 def inherit_prior(
@@ -356,7 +414,17 @@ def main() -> None:
             }
         )
 
-    out = pd.DataFrame(rows).sort_values(
+    out = pd.DataFrame(rows)
+    splits = config.get(
+        "conflation", "type_affinity_split_floor", fail_if_none = False,
+    ) or {}
+    if splits:
+        out, messages = apply_split_floor(
+            out, pd.read_csv(FLOOR_PATH), splits,
+            config.get("versions", "conflation"),
+        )
+        print("\n".join(messages))
+    out = out.sort_values(
         ["osm_label", "affinity"], ascending = [True, False],
     )
     print(f"\nk = {k:g}; {len(out):,} non-zero pairs")

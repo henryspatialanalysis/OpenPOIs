@@ -546,6 +546,16 @@ conflation:
   # under grocery_store (Supermarket).
   type_affinity_prior_parents:
     Small Grocery: Supermarket
+  # A label split out of another keeps the parent's pre-split affinities as a
+  # floor for one release, so its first month is not scored on thin evidence.
+  # Rows: src/openpois/conflation/data/type_affinity_floor.csv (the parent's
+  # rows of the last table before the split, renamed). Department Store left
+  # Clothing Store in 2026-11, and Supermarket x Department Store fell 0.419 ->
+  # 0.316. Drop the entry once it expires.
+  type_affinity_split_floor:
+    Department Store:
+      parent: Clothing Store
+      until_conflation: "20261217"
   # Drop conflated points that never received a shared_label (uncategorized
   # POIs) from the canonical conflated.parquet. Applied in the change-detection
   # step; conflated_baseline.parquet keeps the full unfiltered set.
