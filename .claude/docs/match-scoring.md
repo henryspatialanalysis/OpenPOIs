@@ -95,6 +95,26 @@ An **inverse-frequency weighting** would be the principled improvement — an
 identifier held by one POI is near-conclusive, one held by 34,162 is worth
 almost nothing. That is the `u` probability of Fellegi-Sunter; not yet built.
 
+### What is not comparable (since 2026-12-17)
+
+Two cheap steps toward that, after Overture 2026-11-18.0 moved Aldi's store
+pages from `stores.aldi.us/...` to `aldi.us/store/...` and about 700 Aldi
+pairs fell below 0.70 on an identifier "disagreement":
+
+- **Same-site websites** (`conflation.same_domain_websites_comparable: false`).
+  Two *different* websites on the same registrable domain (public suffix list
+  bundled with `tldextract`, no network fetch) are two pages of one site, so
+  the website kind is not comparable for that pair. Equal websites still
+  agree, and different registrable domains still disagree.
+- **Chain phones** (`conflation.identifier_max_phone_holders: 25`). A phone
+  held by more than 25 POIs on one side (Overture lists Aldi's corporate
+  855-955-2534 on every store) is blanked before scoring.
+
+Either way the pair falls back to the no-identifier weights unless another
+kind is comparable. The first national run with the rule (20261217) was
+checked by precision band on the pairs it changed; the numbers are in
+CHANGELOG.
+
 ## The 0.70 threshold, and how it was calibrated
 
 `conflation.min_match_score` was raised 0.50 → 0.70 on 2026-07-26 after manually

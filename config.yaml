@@ -524,6 +524,16 @@ conflation:
   # unaffected: they cap at 0.80 (neutral name score) and sampled as
   # ~83% correct, so they sit above the new floor.
   min_match_score: 0.70
+  # Identifier comparability (2026-12-17). false: two different websites on the
+  # same registrable domain (stores.aldi.us/... vs aldi.us/store/...) are not
+  # compared, instead of disagreeing; true restores the exact-string rule.
+  # About 700 Aldi pairs fell below min_match_score when Overture 2026-11-18.0
+  # moved Aldi's store pages. See .claude/docs/match-scoring.md.
+  same_domain_websites_comparable: false
+  # A phone held by more than this many POIs on one side (Aldi's corporate
+  # 855-955-2534 in Overture) is blanked before scoring, so it is neither
+  # agreement nor disagreement. null disables.
+  identifier_max_phone_holders: 25
   # Shrinkage constant for the type-affinity table: the number of
   # identifier-confirmed pairs at which the empirical confusion term and the
   # Overture-hierarchy prior carry equal weight. See

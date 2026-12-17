@@ -23,6 +23,7 @@ import re
 import tempfile
 import time
 import warnings
+from functools import lru_cache
 from pathlib import Path
 
 import duckdb
@@ -394,6 +395,53 @@ def normalize_phone(value) -> str:
     return digits[-10:] if len(digits) >= 10 else ""
 
 
+_DOMAIN_EXTRACTOR = None
+
+
+@lru_cache(maxsize = 200_000)
+def registrable_domain(website: str) -> str:
+    """The registrable domain of a normalized website (``stores.aldi.us/x``
+    -> ``aldi.us``), from the public suffix list bundled with ``tldextract``.
+
+    No network fetch: the bundled snapshot is used as is. Falls back to the
+    host itself when the suffix list cannot place it (an IP address, say).
+    """
+    global _DOMAIN_EXTRACTOR
+    if not website:
+        return ""
+    if _DOMAIN_EXTRACTOR is None:
+        import tldextract
+        _DOMAIN_EXTRACTOR = tldextract.TLDExtract(
+            suffix_list_urls = (), cache_dir = None,
+        )
+    host = website.split("/", 1)[0]
+    domain = _DOMAIN_EXTRACTOR(host).top_domain_under_public_suffix
+    return domain or host
+
+
+def mask_widely_shared(arr: np.ndarray | None, max_holders: int | None) -> np.ndarray | None:
+    """Blank (``""``) every normalized identifier held by more than
+    ``max_holders`` rows of ``arr``.
+
+    A phone held by thousands of POIs (Aldi's corporate 855-955-2534 in
+    Overture) identifies a chain, not a place, so it carries no evidence
+    about a candidate pair either way: blanking it makes the pair not
+    comparable on that kind rather than a disagreement. ``None`` disables.
+    """
+    if arr is None or max_holders is None:
+        return arr
+    present = arr[arr != ""]
+    if len(present) == 0:
+        return arr
+    values, counts = np.unique(present.astype(str), return_counts = True)
+    shared = set(values[counts > max_holders])
+    if not shared:
+        return arr
+    out = arr.copy()
+    out[np.isin(arr.astype(str), list(shared))] = ""
+    return out
+
+
 _IDENTIFIER_NORMALIZERS = {
     "website": normalize_website,
     "phone": normalize_phone,
@@ -422,6 +470,7 @@ def compute_identifier_scores(
     overture_wikidata: np.ndarray,
     osm_idx: np.ndarray,
     overture_idx: np.ndarray,
+    same_domain_websites_comparable: bool = True,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Score shared identifiers, and report where the comparison was possible.
@@ -443,16 +492,24 @@ def compute_identifier_scores(
     Any of the six arrays may be None — a snapshot lacking that field
     simply contributes no comparability.
 
+    With ``same_domain_websites_comparable=False``, two different websites
+    on the same registrable domain are *not* comparable: they are two pages
+    of one site, and a chain that moves its store pages
+    (``stores.aldi.us/...`` to ``aldi.us/store/...``, Overture 2026-11-18.0)
+    would otherwise turn every pair into a disagreement. Equal websites
+    still agree, and websites on different registrable domains still
+    disagree.
+
     Returns ``(scores, comparable)``.
     """
     n = len(osm_idx)
     scores = np.zeros(n, dtype = np.float64)
     comparable = np.zeros(n, dtype = bool)
 
-    for osm_arr, ov_arr in (
-        (osm_websites, overture_websites),
-        (osm_phones, overture_phones),
-        (osm_wikidata, overture_wikidata),
+    for kind, osm_arr, ov_arr in (
+        ("website", osm_websites, overture_websites),
+        ("phone", osm_phones, overture_phones),
+        ("wikidata", osm_wikidata, overture_wikidata),
     ):
         if osm_arr is None or ov_arr is None:
             continue
@@ -461,8 +518,20 @@ def compute_identifier_scores(
         both = (left != "") & (right != "")
         if not both.any():
             continue
+        agree = both & (left == right)
+        if kind == "website" and not same_domain_websites_comparable:
+            differ = np.flatnonzero(both & ~agree)
+            same_site = np.array(
+                [
+                    registrable_domain(left[i]) == registrable_domain(right[i])
+                    for i in differ
+                ],
+                dtype = bool,
+            )
+            both = both.copy()
+            both[differ[same_site]] = False
         comparable |= both
-        scores[both & (left == right)] = 1.0
+        scores[agree] = 1.0
 
     return scores, comparable
 
@@ -498,6 +567,7 @@ def compute_match_scores(
     overture_wikidata: np.ndarray | None = None,
     id_weights: tuple[float, float, float, float] | None = None,
     no_id_weights: tuple[float, float, float, float] | None = None,
+    same_domain_websites_comparable: bool = True,
 ) -> pd.DataFrame:
     """
     Compute composite match scores for all candidate pairs.
@@ -557,6 +627,7 @@ def compute_match_scores(
         osm_websites, osm_phones, osm_wikidata,
         overture_websites, overture_phones, overture_wikidata,
         osm_idx, overture_idx,
+        same_domain_websites_comparable = same_domain_websites_comparable,
     )
 
     # Per-pair weights. Identifier evidence is decisive when present but
@@ -731,6 +802,7 @@ def _match_one_chunk(
     no_id_weights: tuple[float, float, float, float] | None = None,
     osm_order: np.ndarray | None = None,
     overture_order: np.ndarray | None = None,
+    same_domain_websites_comparable: bool = True,
 ) -> pd.DataFrame:
     """
     Run the candidates → score → select sequence for one chunk and
@@ -824,6 +896,7 @@ def _match_one_chunk(
         id_weights = id_weights,
         no_id_weights = no_id_weights,
         identifier_weight = identifier_weight,
+        same_domain_websites_comparable = same_domain_websites_comparable,
     )
 
     local_matches = select_best_matches(
@@ -976,6 +1049,7 @@ def find_and_score_matches_chunked(
     duckdb_memory_limit: str = "4GB",
     osm_order: np.ndarray | None = None,
     overture_order: np.ndarray | None = None,
+    same_domain_websites_comparable: bool = True,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Spatially chunked matching driver.
@@ -1144,6 +1218,7 @@ def find_and_score_matches_chunked(
                     no_id_weights = no_id_weights,
                     osm_order = osm_order,
                     overture_order = overture_order,
+                    same_domain_websites_comparable = same_domain_websites_comparable,
                 )
                 part.to_parquet(part_path, compression = "zstd")
                 cumulative_matches += len(part)

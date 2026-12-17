@@ -52,6 +52,7 @@ from openpois.conflation.dedup_osm_brand import dedup_osm_brand
 from openpois.conflation.dedup_overture import mark_no_conflate
 from openpois.conflation.match import (
     compute_match_scores,
+    mask_widely_shared,
     normalize_identifier_array,
     find_and_score_matches_chunked,
     find_spatial_candidates,
@@ -147,6 +148,18 @@ DISTANCE_WEIGHT = config.get("conflation", "distance_weight")
 NAME_WEIGHT = config.get("conflation", "name_weight")
 TYPE_WEIGHT = config.get("conflation", "type_weight")
 IDENTIFIER_WEIGHT = config.get("conflation", "identifier_weight")
+# Identifier comparability (2026-12-17): two pages of one website are not
+# evidence either way, nor is a phone held by many POIs. See match-scoring.md.
+SAME_DOMAIN_WEBSITES_COMPARABLE = config.get(
+    "conflation", "same_domain_websites_comparable", fail_if_none = False,
+)
+SAME_DOMAIN_WEBSITES_COMPARABLE = (
+    True if SAME_DOMAIN_WEBSITES_COMPARABLE is None
+    else bool(SAME_DOMAIN_WEBSITES_COMPARABLE)
+)
+MAX_PHONE_HOLDERS = config.get(
+    "conflation", "identifier_max_phone_holders", fail_if_none = False,
+)
 # (distance, name, type, identifier) applied per candidate pair depending on
 # whether both sides carry a comparable identifier. See config comments.
 _ID_W = config.get("conflation", "weights_with_identifier")
@@ -697,6 +710,24 @@ if __name__ == "__main__":
     def _n_present(arr) -> int:
         return int((arr != "").sum()) if arr is not None else 0
 
+    # A phone held by more than MAX_PHONE_HOLDERS POIs on one side is a chain
+    # number, not a place: blank it so it is not compared at all.
+    if MAX_PHONE_HOLDERS is not None:
+        n_osm, n_ov = _n_present(osm_phones), _n_present(overture_phones)
+        osm_phones = mask_widely_shared(osm_phones, int(MAX_PHONE_HOLDERS))
+        overture_phones = mask_widely_shared(
+            overture_phones, int(MAX_PHONE_HOLDERS),
+        )
+        print(
+            f"  Phones held by > {MAX_PHONE_HOLDERS} POIs blanked (OSM / "
+            f"Overture): {n_osm - _n_present(osm_phones):,} / "
+            f"{n_ov - _n_present(overture_phones):,}"
+        )
+    print(
+        "  Same-domain websites comparable: "
+        f"{SAME_DOMAIN_WEBSITES_COMPARABLE}"
+    )
+
     print(
         f"  Identifiers (OSM / Overture): websites "
         f"{_n_present(osm_websites):,} / {_n_present(overture_websites):,}; "
@@ -800,6 +831,7 @@ if __name__ == "__main__":
                 overture_wikidata = overture_wikidata,
                 id_weights = WEIGHTS_WITH_ID,
                 no_id_weights = WEIGHTS_NO_ID,
+                same_domain_websites_comparable = SAME_DOMAIN_WEBSITES_COMPARABLE,
             )
             print(
                 f"  Mean composite score: "
@@ -870,6 +902,7 @@ if __name__ == "__main__":
             overture_wikidata = overture_wikidata,
             id_weights = WEIGHTS_WITH_ID,
             no_id_weights = WEIGHTS_NO_ID,
+            same_domain_websites_comparable = SAME_DOMAIN_WEBSITES_COMPARABLE,
             min_match_score = MIN_MATCH_SCORE,
             max_radius_m = MAX_RADIUS_M,
             chunk_target_pois = CHUNK_TARGET_POIS,

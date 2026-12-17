@@ -6,6 +6,8 @@ import pandas as pd
 import pytest
 
 from openpois.conflation.match import (
+    mask_widely_shared,
+    registrable_domain,
     compute_identifier_scores,
     compute_match_scores,
     compute_type_scores,
@@ -147,6 +149,86 @@ class TestIdentifierNormalisation:
     )
     def test_wikidata(self, raw, expected):
         assert normalize_wikidata(raw) == expected
+
+
+class TestIdentifierComparability:
+    """Same-site websites and chain phones are not evidence (2026-12-17)."""
+
+    @staticmethod
+    def _web(values):
+        return normalize_identifier_array(np.array(values, dtype = object), "website")
+
+    def test_registrable_domain(self):
+        assert registrable_domain("stores.aldi.us/ca/fresno") == "aldi.us"
+        assert registrable_domain("aldi.us/store/123") == "aldi.us"
+        assert registrable_domain("lincoln.k12.or.us/hs") == "lincoln.k12.or.us"
+        assert registrable_domain("") == ""
+
+    def test_aldi_store_pages_are_not_comparable(self):
+        osm_w = self._web(["https://stores.aldi.us/ca/fresno/1234-main-st"])
+        ovt_w = self._web(["https://www.aldi.us/store/4567"])
+        empty = np.array([""], dtype = object)
+        args = (osm_w, empty, empty, ovt_w, empty, empty, np.arange(1), np.arange(1))
+        scores, comparable = compute_identifier_scores(
+            *args, same_domain_websites_comparable = False,
+        )
+        assert not comparable[0]
+        assert scores[0] == 0.0
+        # The old exact-string rule still reads them as a disagreement.
+        _, comparable_old = compute_identifier_scores(*args)
+        assert comparable_old[0]
+
+    def test_different_domains_still_disagree(self):
+        osm_w = self._web(["https://joescoffee.com"])
+        ovt_w = self._web(["https://starbucks.com/store/1"])
+        empty = np.array([""], dtype = object)
+        scores, comparable = compute_identifier_scores(
+            osm_w, empty, empty, ovt_w, empty, empty,
+            np.arange(1), np.arange(1), same_domain_websites_comparable = False,
+        )
+        assert comparable[0]
+        assert scores[0] == 0.0
+
+    def test_equal_websites_still_agree(self):
+        osm_w = self._web(["https://www.aldi.us/store/4567/"])
+        ovt_w = self._web(["http://aldi.us/store/4567"])
+        empty = np.array([""], dtype = object)
+        scores, comparable = compute_identifier_scores(
+            osm_w, empty, empty, ovt_w, empty, empty,
+            np.arange(1), np.arange(1), same_domain_websites_comparable = False,
+        )
+        assert comparable[0]
+        assert scores[0] == 1.0
+
+    def test_corporate_phone_is_blanked(self):
+        phones = normalize_identifier_array(
+            np.array(["855-955-2534"] * 30 + ["206-555-0143", None], dtype = object),
+            "phone",
+        )
+        masked = mask_widely_shared(phones, 25)
+        assert (masked[:30] == "").all()
+        assert masked[30] == "2065550143"
+        assert masked[31] == ""
+        # Below the threshold nothing changes; None disables the mask.
+        assert (mask_widely_shared(phones, 30) == phones).all()
+        assert mask_widely_shared(phones, None) is phones
+
+    def test_blanked_corporate_phone_makes_pair_not_comparable(self):
+        ov_phones = mask_widely_shared(
+            normalize_identifier_array(
+                np.array(["855-955-2534"] * 30, dtype = object), "phone",
+            ),
+            25,
+        )
+        osm_phones = normalize_identifier_array(
+            np.array(["(559) 555-0101"], dtype = object), "phone",
+        )
+        empty = np.array([""], dtype = object)
+        scores, comparable = compute_identifier_scores(
+            empty, osm_phones, empty, empty, ov_phones, empty,
+            np.arange(1), np.arange(1),
+        )
+        assert not comparable[0]
 
 
 class TestIdentifierScores:
