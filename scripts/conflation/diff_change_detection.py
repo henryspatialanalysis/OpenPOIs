@@ -24,10 +24,20 @@ import pandas as pd
 from config_versioned import Config
 
 
-def _suffixed_path(base: Path, suffix: str | None) -> Path:
-    if not suffix:
+def _suffixed_path(
+    base: Path, suffix: str | None, test: bool = False,
+) -> Path:
+    """Insert ``_<suffix>``, then ``_test`` for a test run, before the extension.
+
+    The same order as ``conflate.py --test`` (``conflated_baseline_test.parquet``),
+    so every stage of a ``make conflate TEST=1`` run reads what the one before wrote.
+    """
+    parts = [p for p in (suffix, "test" if test else "") if p]
+    if not parts:
         return base
-    return base.with_name(f"{base.stem}_{suffix}{base.suffix}")
+    return base.with_name(
+        f"{base.stem}_{'_'.join(parts)}{base.suffix}"
+    )
 
 
 def main() -> None:
@@ -44,6 +54,10 @@ def main() -> None:
     parser.add_argument(
         "--cd-suffix", default = "cd",
         help = "Suffix on the change-detection parquet (default: cd).",
+    )
+    parser.add_argument(
+        "--test", action = "store_true",
+        help = "Diff the *_test.parquet variants of a make conflate TEST=1 run.",
     )
     parser.add_argument(
         "--output",
@@ -64,8 +78,8 @@ def main() -> None:
     config = Config("~/repos/openpois/config.yaml")
     base = config.get_file_path("conflation", "conflated")
 
-    baseline_path = _suffixed_path(base, args.baseline_suffix)
-    cd_path = _suffixed_path(base, args.cd_suffix)
+    baseline_path = _suffixed_path(base, args.baseline_suffix, args.test)
+    cd_path = _suffixed_path(base, args.cd_suffix, args.test)
     ghosts_path = (
         Path(args.ghosts_path).expanduser()
         if args.ghosts_path

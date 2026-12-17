@@ -22,7 +22,8 @@ Usage:
         --baseline-suffix=baseline --output-suffix=cd [--test]
 
 Both ``--baseline-suffix`` and ``--output-suffix`` are inserted into
-the conflated filename before ``.parquet`` (e.g. ``conflated_cd.parquet``).
+the conflated filename before ``.parquet`` (e.g. ``conflated_cd.parquet``);
+``--test`` appends ``_test`` after them (``conflated_cd_test.parquet``).
 """
 from __future__ import annotations
 
@@ -35,12 +36,19 @@ from config_versioned import Config
 from openpois.conflation.change_detection import apply_shadow_match
 
 
-def _suffixed_path(base_path: Path, suffix: str | None) -> Path:
-    """Insert ``suffix`` before the parquet extension."""
-    if not suffix:
+def _suffixed_path(
+    base_path: Path, suffix: str | None, test: bool = False,
+) -> Path:
+    """Insert ``_<suffix>``, then ``_test`` for a test run, before the extension.
+
+    The same order as ``conflate.py --test`` (``conflated_baseline_test.parquet``),
+    so every stage of a ``make conflate TEST=1`` run reads what the one before wrote.
+    """
+    parts = [p for p in (suffix, "test" if test else "") if p]
+    if not parts:
         return base_path
     return base_path.with_name(
-        f"{base_path.stem}_{suffix}{base_path.suffix}"
+        f"{base_path.stem}_{'_'.join(parts)}{base_path.suffix}"
     )
 
 
@@ -72,8 +80,8 @@ def main() -> None:
         "--test",
         action = "store_true",
         help = (
-            "Restrict ghosts to the configured conflation.test_bbox. "
-            "Use when the baseline was produced with --test."
+            "Restrict ghosts to the configured conflation.test_bbox and "
+            "read/write the *_test.parquet variants (as conflate.py --test)."
         ),
     )
     parser.add_argument(
@@ -111,10 +119,10 @@ def main() -> None:
 
     conflated_base = config.get_file_path("conflation", "conflated")
     baseline_path = _suffixed_path(
-        conflated_base, args.baseline_suffix,
+        conflated_base, args.baseline_suffix, args.test,
     )
     output_path = _suffixed_path(
-        conflated_base, args.output_suffix,
+        conflated_base, args.output_suffix, args.test,
     )
     ghosts_path = config.get_file_path("ghost_osm", "ghosts")
 

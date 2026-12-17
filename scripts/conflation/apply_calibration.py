@@ -45,11 +45,20 @@ from config_versioned import Config
 from openpois.conflation import calibration
 
 
-def _suffixed_path(base_path: Path, suffix: str | None) -> Path:
-    """Insert ``suffix`` before the parquet extension."""
-    if not suffix:
+def _suffixed_path(
+    base_path: Path, suffix: str | None, test: bool = False,
+) -> Path:
+    """Insert ``_<suffix>``, then ``_test`` for a test run, before the extension.
+
+    The same order as ``conflate.py --test`` (``conflated_baseline_test.parquet``),
+    so every stage of a ``make conflate TEST=1`` run reads what the one before wrote.
+    """
+    parts = [p for p in (suffix, "test" if test else "") if p]
+    if not parts:
         return base_path
-    return base_path.with_name(f"{base_path.stem}_{suffix}{base_path.suffix}")
+    return base_path.with_name(
+        f"{base_path.stem}_{'_'.join(parts)}{base_path.suffix}"
+    )
 
 
 def main() -> None:
@@ -78,12 +87,8 @@ def main() -> None:
 
     config = Config("~/repos/openpois/config.yaml")
     conflated_base = config.get_file_path("conflation", "conflated")
-    if args.test:
-        conflated_base = conflated_base.with_name(
-            f"{conflated_base.stem}_test{conflated_base.suffix}"
-        )
-    input_path = _suffixed_path(conflated_base, args.input_suffix)
-    output_path = _suffixed_path(conflated_base, args.output_suffix)
+    input_path = _suffixed_path(conflated_base, args.input_suffix, args.test)
+    output_path = _suffixed_path(conflated_base, args.output_suffix, args.test)
     if not input_path.exists():
         raise SystemExit(f"Input parquet not found: {input_path}")
     if output_path == input_path:
