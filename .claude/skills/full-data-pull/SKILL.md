@@ -153,22 +153,24 @@ identifier scoring loses the Wikidata clause.
 Conflated output for reference: `20260730` = 14,613,331 rows (matched 1,787,072 /
 OSM-only 2,678,337 / Overture-only 10,147,922).
 
-**Latest baselines (2026-11-24 run; compare the next run against these):**
+**Latest baselines (2026-12-17 run; compare the next run against these):**
 
-| dataset | 20261022 | 20261124 | change |
+| dataset | 20261124 | 20261217 | change |
 |---|--:|--:|--:|
-| OSM snapshot = rated (Geofabrik extract date) | 4,552,550 (10-21) | 4,612,368 (11-24) | +1.3% |
-| Overture snapshot (release) | 15,360,783 (`2026-10-21.0`) | 15,692,722 (`2026-11-18.0`) | +2.2% |
-| Overture removed by conflation-time dedup | 1,143,160 | 1,159,395 | |
-| Conflated total | 16,873,428 | 17,222,801 | +2.1% |
-| matched / OSM-only / Overture-only | 1.871M / 2.676M / 12.326M | 1.889M / 2.709M / 12.625M | |
-| shadow-matched (CD) | 26,012 | 27,414 | |
+| OSM snapshot = rated (Geofabrik extract date) | 4,612,368 (11-24) | 4,628,985 (12-16) | +0.4% |
+| Overture snapshot (release) | 15,692,722 (`2026-11-18.0`) | 17,756,657 (`2026-12-16.0`) | +13.2% |
+| Overture removed by conflation-time dedup | 1,159,395 | 1,519,712 | |
+| Conflated total | 17,222,801 | 18,863,023 | +9.5% |
+| matched / OSM-only / Overture-only | 1.889M / 2.709M / 12.625M | 1.965M / 2.649M / 14.249M | |
+| shadow-matched (CD) | 27,414 | 29,404 | |
 
-The 20261124 OSM count includes 32,381 rows restored by the residential-exclusion park
-exemption (first month); without it the growth is about +0.6%.
+The 20261217 Overture jump is upstream (Overture's US count rose about 10% in every L0;
+about 1.35M new records sit at confidence exactly 0.77, mostly Foursquare-sourced), not
+a pipeline fault. Matched rose further from the identifier-comparability change
+(+10,712 pairs). PMTiles: OSM 0.47 GB, conflated 5.84 GB, Overture 7.05 GB.
 
-`check_history` matched 99.907% of snapshot node timestamps on 20261124
-(99.907% on 20261022).
+`check_history` matched 99.908% of snapshot node timestamps on 20261217
+(99.907% on 20261124).
 
 **First territory-inclusive run (≥ 2026-05-21)**: expect ~20–50K additional POIs combined across the 4 new territories (GU/VI/MP/AS). The first such run has no per-territory baseline yet — record actuals in the verify-pipeline-run output so future runs have a comparison point.
 
