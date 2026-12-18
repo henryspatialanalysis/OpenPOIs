@@ -1,5 +1,89 @@
 # Changelog
 
+## 2026-12-17-v0
+
+### Snapshot inputs
+
+| Source                 | Value                                       |
+| ---------------------- | ------------------------------------------- |
+| OSM snapshot date      | 2026-12-16                                  |
+| Overture release       | `2026-12-16.0` (pinned)                     |
+| OSM snapshot rows      | 4,628,985                                   |
+| Overture snapshot rows | 17,756,657                                  |
+| Boundary footprint     | US + all territories (PR, USVI, GU, MP, AS) |
+
+### Conflated output
+
+| Metric                       | This run    | Prior        | Δ                       |
+| ---------------------------- | ----------- | ------------ | ----------------------- |
+| Total rows                   | 18,863,023  | 17,222,801   | +1,640,222 (+9.52%)     |
+| Matched OSM × Overture       | 1,965,187   | 1,888,519    | +76,668 (+4.06%)        |
+| OSM-only                     | 2,649,321   | 2,709,362    | −60,041 (−2.22%)        |
+| Overture-only                | 14,248,515  | 12,624,920   | +1,623,595 (+12.86%)    |
+| Shadow-matched (CD penalty)  | 29,404      | 27,414       | +1,990 (+7.26%)         |
+| Shared labels                | 104         | 104          | 0                       |
+
+Growth follows the upstream Overture release, which is 13.2% larger than 2026-11-18.0
+(1,519,712 rows were removed by internal dedup). Overture's US coverage grew about 10%
+in every top-level category, food and drink most (+18%). Of the 2.48M new GERS ids,
+about 1.35M carry a confidence of exactly 0.77, and most of the new ids sampled list
+Foursquare as a source. More matches and the identifier change below account for most
+of the fall in OSM-only rows. Match *rates* fall for food labels (Restaurant 21.1% →
+17.7%) because the Overture denominator grew, while matched counts rose for every
+label.
+
+Confidence moves against 2026-11-24-v0 (unflagged rows): Overture-only mean
+`conf_mean` 0.637 → 0.634, OSM-only 0.816 → 0.816, matched 0.899 → 0.899.
+
+The calibration curves are the 2026-10-01-v0 curves, reused for the third time. Overture's
+confidence scores moved more this month than last but stayed within the reuse rule:
+between 2026-11-18.0 and 2026-12-16.0, on 15,272,340 shared GERS ids, RMSE 0.068, mean
+difference +0.012, 5.5% of POIs moving by more than 0.1 (limits 0.10, 0.03, 10%). A
+one-off check against the Overture release the curves were fitted on gave the same
+result (RMSE 0.068, +0.012, 5.5%).
+
+**Change-detection release gate: passed.** In a random sample of 120 demoted
+(`shadow_cd`) POIs, checked against web evidence, 86 (71.7%) were really closed,
+replaced or moved, against a bar of 70%; 19 were still open and 15 could not be
+settled. Renames (25 of 29) and `disused:`-style closures (25 of 27) were reliable;
+outright OSM deletions were not (23 of 45), since many are clean-up rather than closure.
+
+**Known issues.** The calibration curves were validated before Overture added the
+roughly 1.35M new records described above, so their calibration on this new source mix
+is unchecked; the next validation round will sample them as a separate stratum. Matches
+between nested facilities on one site (a university and one of its departments, a
+resort and its water park) remain the main source of wrong matches.
+
+No manual overrides were applied in this release.
+
+### Methods changes vs. prior release
+
+- **Change detection measures survivor distance to polygon outlines.** A demotion is
+  suppressed when a same-named POI still exists in current OSM within 150 m. That
+  distance was measured to the survivor's centroid, so a school or park redrawn as a
+  large campus or park area sat too far away and its old node's deletion demoted a
+  place that is still open. Distance is now measured to the nearest edge of a polygon
+  survivor (zero inside it). This suppressed 980 more demotions; in a sample of 120 of
+  them, 101 (84%) were still open and 10 (8%) were really gone.
+- **Identifier evidence ignores same-company websites and corporate phone numbers.**
+  Two websites on the same registrable domain but with different paths (a store-locator
+  page and the corporate home page, or two URL schemes for one chain) no longer count
+  as disagreeing; they count as no evidence. A phone number shared by more than 25 POIs
+  in a source is treated as absent. Before, such pairs were scored as conflicting
+  identifiers and fell below the match threshold: this release matches 10,712 more
+  pairs, and Aldi stores matched rise from 1,204 to 1,862. In a web-checked sample the
+  newly matched pairs were the same place in 26 of 30 (score 0.70–0.80) and 28 of 30
+  (0.80–0.84) cases.
+- **Department Store type scores keep their pre-split floor for one release.** When
+  Department Store was split out of Clothing Store in 2026-11-24-v0, its type scores
+  had little evidence behind them, which unmatched supermarkets paired with Overture
+  department-store records (mostly Walmart). For this release each Department Store
+  type score is at least what Clothing Store scored before the split (62 cells raised;
+  Supermarket × Department Store 0.419). The floor expires after this release.
+- **Monitoring and tooling.** The remote stage watcher reports CPU use and flags a stage
+  whose log has not grown for an hour; `--test` change-detection runs read and write
+  only `_test` files.
+
 ## 2026-11-24-v0
 
 ### Snapshot inputs
