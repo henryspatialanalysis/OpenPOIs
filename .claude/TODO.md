@@ -2,6 +2,34 @@
 
 Short running list of in-progress / upcoming work. Edit freely; trim older completed items when the list gets long. Date items `YYYY-MM-DD` when added.
 
+## Next monthly run: January 2027 checklist (raise every item before starting)
+
+Added 2026-12-18 from the 2026-12-17 run.
+
+0. **Validate the calibration on Overture's new records.** 2026-12-16.0 added about 2.48M
+   US ids; about 1.35M sit at confidence exactly 0.77 (was 324K in November), mostly
+   Foursquare-sourced, 71% with a phone and almost none with a brand. The October curves
+   never saw this mix (Nat, 2026-12-18: published with a CHANGELOG flag). The next
+   validation round samples them as their own stratum; tie November item 0 (pooling drift
+   checks) to that round.
+1. **The Department Store floor expires.** `conflation.type_affinity_split_floor` names
+   `until_conflation: "20261217"`; the January `build_type_affinity.py` warns and skips
+   it. Compare Supermarket x Department Store match counts before and after, and remove the
+   config entry (and `type_affinity_floor.csv`) once the empirical term covers the label.
+2. **December item 2 (structural-edit changesets), deferred.** It needs changeset ids,
+   which incremental history does not carry; schedule it for a full-history month. Hard
+   deletes are again the weak class: 23/45 gone in the December sample (renames 25/29,
+   lifecycle prefixes 25/27).
+3. **November items 0, 2, 3, 4 deferred again** (Nat, 2026-12-17).
+4. **Nested-facility matches.** All four wrong pairs in the December identifier-rule
+   sample were a site and one of its parts (university and department, resort and water
+   park, hospital and one physician). A candidate for a type-pair or polygon-containment
+   rule.
+5. **Vetting prompts.** In December the first-pass agents leaned on the CSV fields and ran
+   few searches, and twice numbered rows by position; 36/120 CD rows came back UNCLEAR and
+   a second, search-required pass settled 21. Require searches in the first pass, and check
+   `row` ids against the batch before merging.
+
 ## Next monthly run: November 2026 checklist (raise every item before starting)
 
 Added 2026-10-02 from the October run. List these to Nat before any step runs.
@@ -83,6 +111,8 @@ did not apply (no refit), items 5–7 followed. Items 8–9 added from that run.
 ## Next monthly run: December 2026 checklist (raise every item before starting)
 
 Added 2026-11-25 from the 2026-11-24 run.
+**2026-12-17 run (Nat, 2026-12-17): items 1 (outline distance), 3, 4 (a), 5, 6 done; item 2
+deferred** (see "2026-12-17 run: outcome" below).
 
 1. **Change detection: schools.** In the 120-row `shadow_cd` precision sample (gate passed,
    90/120 = 75%, `conflation/20261124/cd_sample/shadow_cd_vetting_20261124.xlsx`), 6 of 11
@@ -116,6 +146,20 @@ Added 2026-11-25 from the 2026-11-24 run.
    resume; `compare_taxonomy.py` needs `--prior-snapshot` after the config bump, or the
    month-over-month diff is skipped. `make apply_cd TEST=1` reads `conflated_baseline.parquet`
    while `conflate.py --test` writes `conflated_baseline_test.parquet`.
+
+## 2026-12-17 run: outcome (2026-12-18)
+
+Released as `2026-12-17-v0` (Overture `2026-12-16.0`, Geofabrik 2026-12-16) from
+`run/2026-12-17` on openpois-01, the first run on Ubuntu 24.04 with the uv + pixi
+toolchain; no refit, no validation round. 18,863,023 rows (+9.5%), driven by Overture's
++13.2% (see January item 0). Both drift gates passed (vs 2026-11-18.0: RMSE 0.068, bias
++0.012, 5.5% > 0.1; vs the release the curves were fitted on: the same), so the 20261001
+curves were reused a third time. Change-detection gate passed: 86/120 gone (71.7%;
+`conflation/20261217/cd_sample/shadow_cd_vetting_20261217.xlsx`). The outline-distance
+rule spared 980 demotions, 101/120 sampled still open. The identifier rule matched 10,712
+more pairs (26/30 and 28/30 same place in the 0.70-0.80 and 0.80-0.84 bands, against bars
+of 87% and 97%; Nat kept it), and Aldi matches rose 1,204 -> 1,862
+(`id_rule_vetting/identifier_rule_vetting_20261217.xlsx`).
 
 ## 2026-11-24 run: outcome (2026-11-26)
 
