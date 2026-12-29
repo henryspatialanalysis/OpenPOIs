@@ -828,7 +828,7 @@ publish:
   credentials_file: "~/repos/openpois/.env.json"
   geohash_precision_sort: 6       # ~0.6 km x 1.2 km; within-partition sort key for spatial row-group pruning
   # Values surfaced in the per-version README. Set each round until the
-  # pipeline captures them automatically — see .claude/TODO.md.
+  # pipeline captures them automatically (issue #54).
   version_metadata:
     osm_snapshot_date: "2026-12-16"   # YYYY-MM-DD Geofabrik extract date
     overture_release: "2026-12-16.0"  # Overture Maps release ID, https://docs.overturemaps.org/release-calendar/

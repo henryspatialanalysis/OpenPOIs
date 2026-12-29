@@ -118,7 +118,7 @@ rows: Government Office +3,383 (`polling_station`, `public_building`), Public Sa
   one: shadow matches 62,248 → 30,340, mean penalty factor 0.1731 → 0.1962. It moves
   Overture *confidence values*, not row counts, so the ledger above is unaffected —
   but a `20260729`→`20260730` diff of confidences confounds all three changes. See
-  [TODO.md](../TODO.md).
+  issue #59.
 - **Ghosts were regenerated** under the new crosswalk: same 787,743 rows (detection
   is crosswalk-independent), but labelled ghosts fell 609,389 → 596,255, so ~13k
   fewer are eligible for shadow matching. `20260729`'s exact ghost input is preserved

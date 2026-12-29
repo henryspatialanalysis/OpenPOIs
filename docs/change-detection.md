@@ -128,7 +128,7 @@ already carries from one that left Overture stale.
 
 Nodes only in the current implementation: ways and relations would require
 geometry reconstruction beyond what the per-version parquets capture
-(tracked in [.claude/TODO.md](../.claude/TODO.md)). Ghosts are **not**
+(issue #58). Ghosts are **not**
 age-filtered here; `apply_change_detection.py` drops those older than
 `max_ghost_age_years` at load time so `ghosts.parquet` stays a pure
 history product.
@@ -344,16 +344,15 @@ follow-up.
 
 - **Single national δ per `shared_label`.** The fitted turnover model is
   national-average, so the penalty magnitude is wrong in regions where OSM
-  mapping is sparse or stale. A per-state override mechanism is tracked in
-  [.claude/TODO.md](../.claude/TODO.md).
+  mapping is sparse or stale. A per-state override mechanism is
+  issue #60.
 
 - **DuckDB v1.4.1 has a buggy `ST_Distance_Sphere`.** The bundled spherical
   distance returns values ~25 % too high at continental scale and ~30-50 %
   off at small scales. The pipeline does **not** use `ST_Distance_Sphere`
   anywhere — distance work goes through `sklearn.neighbors.BallTree` with
   the haversine metric — but any new code touching this area should avoid it
-  until the DuckDB pin is bumped. Tracked in
-  [.claude/TODO.md](../.claude/TODO.md).
+  until the DuckDB pin is bumped (issue #75).
 
 ## Vetting tool
 

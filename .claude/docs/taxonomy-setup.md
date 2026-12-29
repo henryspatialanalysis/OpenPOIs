@@ -74,7 +74,7 @@ The review covered the 247 values occurring ≥20 times (95.6% of the tail): **1
 Judgement calls worth knowing about:
 
 - **Placeholders are omitted**, both `=yes` and `=vacant`. This drops 14,375 *named* `office=yes` rows — real businesses that happen to be untyped — as the accepted cost of the rule. Consistent with the pre-existing `shop,vacant,EXCLUDE`.
-- **`amenity=recycling` (15,168) is omitted**: 11,064 of its rows are `recycling_type=container` (97% unnamed) against 2,722 `centre` (26% unnamed). Recovering the centres needs a `recycling_type` guard, which a `(key, value)` crosswalk cannot express — see [TODO.md](../TODO.md).
+- **`amenity=recycling` (15,168) is omitted**: 11,064 of its rows are `recycling_type=container` (97% unnamed) against 2,722 `centre` (26% unnamed). Recovering the centres needs a `recycling_type` guard, which a `(key, value)` crosswalk cannot express (issue #72).
 - **`amenity=fountain` (39,076) is kept** and instead handled spatially by the residential exclusion, so named and civic fountains still publish.
 
 Two consequences of removing a wildcard, both accepted:

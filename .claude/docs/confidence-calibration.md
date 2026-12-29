@@ -349,7 +349,7 @@ What the v4 report showed, for reading the 20260730 and 20260902 releases:
 
 ## Design-weighted (Horvitz–Thompson) check: a standard output from October 2026
 
-Decided 2026-09-30 (full design in TODO.md); implemented 2026-09-30 in
+Decided 2026-09-30 (full design in the old TODO.md, `git show b93c9ac:.claude/TODO.md`); implemented 2026-09-30 in
 `src/openpois/conflation/calibration_ht.py` (numbers) and
 `scripts/conflation/ht_review.py` (PDF and CLI). Revised the same day to use every
 phase-1 row, silver included, with the misclassification correction applied first
