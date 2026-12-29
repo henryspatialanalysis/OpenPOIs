@@ -282,6 +282,11 @@ fall to 83,543 after Overture internal dedup, a ~48% reduction against ~5%
 overall, which says a lot about duplication in their Meta/Microsoft/Foursquare
 source merge.
 
+### State codes changed in 2026-11-18.0
+
+Overture's `addr_state` now comes as ISO 3166-2 (`US-CA`); earlier releases had `CA`. We publish it
+as it comes, so consumers that cut it to two characters get "US".
+
 ### The Feb/Mar 2026 taxonomy restructure
 
 Overture cut L0 from 22 to 13 and renamed 407 / reparented 482 / repathed 2,108 categories. The crosswalk was not updated at the time and rotted quietly: by July 2026, **111 of 247 rows (45%) were dead**, 26 shared_labels received zero Overture POIs, and 10.5% of rows fell through to L0-only catch-alls. The monthly `compare_taxonomy.py` check reported clean throughout, because the catch-alls label everything. §6 of that script now catches this — see [taxonomy-setup.md](taxonomy-setup.md). Authoritative taxonomy source: `OvertureMaps/docs` → `docs/guides/places/csv/2026-03-04-categories-hierarchies.csv`.
