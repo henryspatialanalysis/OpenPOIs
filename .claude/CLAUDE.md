@@ -65,9 +65,30 @@ Style: Black (format-on-save in VSCode). Lint: flake8 + pylint, configured in `p
 - [docs/time-varying-models.md](docs/time-varying-models.md) — experimental/parked `constant_breakpoint` (two-rate, tag-age) turnover model: rationale, key files, how to run, the inconclusive 2026-06-08 nationwide result (t_B collapses to ~days, non-identified), and why the random-effects extension was not built. Production `constant`/`random_effects` models are unchanged.
 - [docs/source-provenance-tags.md](docs/source-provenance-tags.md) — investigated/parked check on survey-vs-armchair OSM provenance tags (`survey:date`, `source`, `check_date`, changeset-only `imagery_used`): which exist, element vs changeset, the snapshot `source` collision, and the descriptive result (in-person markers on only ~0.5% of POIs — too sparse to downweight on). Run via `scripts/osm_data/source_tag_prevalence.py`.
 
-## Running to-do
+## Issues
 
-[TODO.md](TODO.md) — curated running list. Not auto-synced to git status.
+Open work is in **GitHub Issues** (`gh` 2.98 or later), not in Markdown lists. Full guide:
+`.claude/docs/issue_tracking.md` in the private repo wtm.ingest.
+
+- **List:** `gh issue list -L 100 --json number,title,labels,milestone`. Never list with
+  `body` or `comments`.
+- **Read one:** `gh issue view 12 --json title,state,body,comments`. The body is current;
+  comments are the history.
+- **Before a monthly release,** list its milestone, and raise every issue in it with Nat:
+  `gh issue list --milestone "January 2027 release"`.
+- **Writing:** at the end of a session, propose one list of new issues, comments and closes.
+  One yes from Nat covers it. Search open and closed issues first.
+- **Each issue** has one type (Bug, Data quality, Optimization, Feature, Task),
+  one `severity/*` and one `area/*` label. Its text has five parts: Now, Problem, Evidence,
+  Next step, Done when.
+- **Areas:** ingest, taxonomy, conflation, calibration, validation, publish, site, ops.
+- **Severity** is the harm if nobody acts until after the next monthly release. The label
+  texts explain the levels. Set the type with `gh issue create --type`.
+- **Commits** end with the number: `Log each step (#12).` Never "fixes" or "closes".
+- **Closing:** only when the result is checked. The comment gives the commit and the evidence.
+- **This repo is public:** no server names, private paths, customer names or location reports in
+  an issue. Dependabot uses the labels `dependencies`, `github_actions` and `python`.
+- **Old list:** [TODO.md](TODO.md) shows where each entry went.
 
 ## Gotchas worth surfacing
 
