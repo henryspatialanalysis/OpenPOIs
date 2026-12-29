@@ -109,6 +109,8 @@ Publishing from the remote: after Nat's local `source-coop login`, run
                             # 20261022 (15.4M Overture rows; 21.9 GB on 20260902):
                             # at the laptop's 24 GB WSL cap, so run on openpois-01
    make conflate TEST=1     # Seattle bbox dry run
+                            # (writes conflated_baseline_test.parquet, but
+                            # `make apply_cd TEST=1` reads conflated_baseline.parquet)
 
    # Sub-targets for partial re-runs:
    make build_ghosts        # ghosts only
