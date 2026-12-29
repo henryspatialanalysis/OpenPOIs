@@ -177,7 +177,7 @@ after an OOM kill), on the runner vanishing without one, or on three failed SSH 
 new error lines are reported without ending it. Gates marked **Nat** pause for review.
 Stop the instance (`ec2-openpois stop`) whenever the next step waits on a person.
 
-1. **Local.** Raise the next-run checklist in `.claude/TODO.md` with Nat. Cut
+1. **Local.** Raise the issues in this release's milestone with Nat. Cut
    `run/YYYY-MM` from main (October 2026: run on `feature/matched-index-modes` itself,
    so mid-run fixes land in the same PR); make the version bumps from
    `full-data-pull` step 1 and `conflate-snapshots` step 1; commit and push.
@@ -217,7 +217,7 @@ Stop the instance (`ec2-openpois stop`) whenever the next step waits on a person
    upload, the published-release checks; `creds clear`. The `latest/` mirror
    re-uploads the run's PMTiles from disk (the proxy has no server-side copy over
    5 GB), so the transfer is about twice the archive total.
-10. **Wrap up.** `update-site` locally; TODO.md bookkeeping; PR the run branch to main
+10. **Wrap up.** `update-site` locally; issue bookkeeping; PR the run branch to main
     (Nat approves); `prune`, check the list, `prune --apply`; `ec2-openpois stop`.
 
 ### Measured: a routine month (2026-10-22, no refit, no validation)
