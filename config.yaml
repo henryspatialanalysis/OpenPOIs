@@ -115,6 +115,18 @@ download:
     # lacking a wildcard row (landuse -> cemetery,religious; craft -> listed
     # values) so we don't drag in every value of those keys.
     filter_keys: ['shop', 'healthcare', 'leisure', 'amenity', 'tourism', 'office', 'craft', 'historic', 'landuse']
+    # scripts/osm_snapshot/compare_crosswalk.py: report values of these keys that
+    # are common in the raw data and have no crosswalk row. `reviewed` lists values
+    # left out on purpose; these are kinds of land, not places to visit.
+    crosswalk_check:
+      keys: ['craft', 'historic', 'landuse']
+      min_count: 150
+      reviewed:
+        landuse: ['residential', 'farmland', 'grass', 'forest', 'meadow', 'farmyard',
+                  'commercial', 'industrial', 'retail', 'orchard', 'vineyard', 'basin',
+                  'reservoir', 'quarry', 'construction', 'brownfield', 'greenfield',
+                  'landfill', 'railway', 'military', 'flowerbed', 'plant_nursery',
+                  'greenhouse_horticulture', 'highway', 'yes']
     # POIs that are unnamed AND carry one of these access values are dropped
     # at parse time — anonymous non-public features (overwhelmingly
     # residential/HOA swimming pools) that add noise without value. Both

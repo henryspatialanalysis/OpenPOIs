@@ -34,6 +34,8 @@ Output file:
     osm_snapshot.parquet — GeoParquet with US + territories POIs (nodes + area centroids)
         Columns: osm_id, osm_type, name, geometry, last_edited, source,
         plus all extract_keys columns
+    tag_counts.csv — uses of each craft, historic and landuse value in the US
+        extract, read by compare_crosswalk.py
 """
 from config_versioned import Config
 from openpois.conflation.taxonomy import (
@@ -41,7 +43,11 @@ from openpois.conflation.taxonomy import (
     get_osm_exclusions,
     load_osm_crosswalk,
 )
-from openpois.io.osm_snapshot import SnapshotExtract, download_osm_snapshot
+from openpois.io.osm_snapshot import (
+    SnapshotExtract,
+    count_tag_values,
+    download_osm_snapshot,
+)
 from openpois.osm.residential import (
     build_residential_layer,
     filter_parquet_by_residential,
@@ -149,6 +155,12 @@ if __name__ == "__main__":
         exclusions = EXCLUSIONS,
         excluded_access = EXCLUDED_ACCESS,
     )
+
+    # The ingest filter drops values the crosswalk does not list, so count them on
+    # the raw file for scripts/osm_snapshot/compare_crosswalk.py.
+    check = config.get("download", "osm", "crosswalk_check")
+    counts = count_tag_values(EXTRACTS[0].raw_pbf_path, check["keys"])
+    counts.to_csv(SAVE_DIR / "tag_counts.csv", index = False)
 
     # -------------------------------------------------------------------------
     # Residential-landuse exclusion

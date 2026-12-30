@@ -42,6 +42,7 @@ snapshot only.
 """
 from __future__ import annotations
 
+import csv
 import re
 import shutil
 import subprocess
@@ -228,6 +229,24 @@ def filter_pbf(
 # -----------------------------------------------------------------------------
 # pyosmium parsing
 # -----------------------------------------------------------------------------
+
+
+def count_tag_values(pbf_path: Path, keys: list[str]) -> pd.DataFrame:
+    """Objects per value of each key in a PBF (columns osm_key, osm_value, n)."""
+    _env_bin = Path(sys.executable).parent / "osmium"
+    osmium_bin = shutil.which("osmium") or str(_env_bin)
+    result = subprocess.run(
+        [osmium_bin, "tags-count", "--no-progress", str(pbf_path),
+         *(f"{key}=*" for key in keys)],
+        capture_output = True, text = True, check = True,
+    )
+    # Lines are: count <tab> "key" <tab> "value", with quotes doubled inside.
+    rows = [
+        (row[1], row[2], int(row[0]))
+        for row in csv.reader(result.stdout.splitlines(), delimiter = "\t")
+        if len(row) == 3
+    ]
+    return pd.DataFrame(rows, columns = ["osm_key", "osm_value", "n"])
 
 
 def _drop_excluded_rows(
