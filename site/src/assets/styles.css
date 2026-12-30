@@ -69,6 +69,37 @@ body,
   color: #333;
 }
 
+/* Share button */
+.share {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.share-button {
+  padding: 6px 12px;
+  border: 1px solid #ccc;
+  background: #f5f5f5;
+  border-radius: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.share-button:hover {
+  background: #e8e8e8;
+}
+
+.share-link {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(360px, 80vw);
+  padding: 6px 8px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 12px;
+}
+
 /* Source toggle */
 .source-toggle {
   display: flex;
@@ -190,6 +221,9 @@ body,
 @media (max-width: 480px) {
   .source-toggle { display: none; }
   .source-select { display: block; }
+  /* Room for the Share button beside the About link. */
+  .top-bar { gap: 8px; padding: 8px; }
+  .share-button { padding: 6px 8px; }
 }
 
 /* Search bar */
@@ -198,6 +232,10 @@ body,
   flex: 1;
   min-width: 120px;
   max-width: 400px;
+}
+
+@media (max-width: 480px) {
+  .search-container { min-width: 80px; }
 }
 
 .search-container input {

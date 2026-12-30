@@ -24,6 +24,8 @@ Code changes for the next release. No data has been published with them yet.
 - **Version details in the README are recorded by the pipeline**, not typed by hand.
 - **Manual overrides:** a missing file stops the run, and the run summary lists each
   override.
+- **Website:** the address of the map holds the source and the selected place types, and a
+  Share button copies it.
 
 ## 2026-12-17-v0
 
