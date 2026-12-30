@@ -93,7 +93,7 @@ When the dataset's geographic scope changes (e.g. the 2026-05-21 territory expan
 
 | File | Update |
 |---|---|
-| `publish.version_metadata` in [config.yaml](../../config.yaml) | Any human-readable scope strings surfaced in the per-version README |
+| `publish.version_metadata` in [config.yaml](../../config.yaml) | Leave null. The OSM date, Overture release and model commit in the per-version README come from `download_metadata.json` and `model_metadata.json`, which the downloads and the model fit write (`openpois.publish.run_metadata`); a value here is only a fallback |
 | Per-version Source Coop README template (in the publisher) | Geographic scope line — e.g. "50 states + DC + 5 inhabited US territories" |
 | [README.md](../../README.md), [docs/data-sources.md](data-sources.md) | Already updated as part of the scope change PR; double-check before publish |
 

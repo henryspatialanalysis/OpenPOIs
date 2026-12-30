@@ -36,6 +36,7 @@ Output file:
         plus all extract_keys columns
     tag_counts.csv — uses of each craft, historic and landuse value in the US
         extract, read by compare_crosswalk.py
+    download_metadata.json — date of the OSM data, read by the publishing step
 """
 from config_versioned import Config
 from openpois.conflation.taxonomy import (
@@ -47,6 +48,11 @@ from openpois.io.osm_snapshot import (
     SnapshotExtract,
     count_tag_values,
     download_osm_snapshot,
+)
+from openpois.publish.run_metadata import (
+    DOWNLOAD_METADATA_FILE,
+    osm_extract_date,
+    write_metadata,
 )
 from openpois.osm.residential import (
     build_residential_layer,
@@ -154,6 +160,15 @@ if __name__ == "__main__":
         verbose = VERBOSE,
         exclusions = EXCLUSIONS,
         excluded_access = EXCLUDED_ACCESS,
+    )
+
+    # The date of the data sits in the header of the raw file, which the cleanup
+    # below deletes.
+    snapshot_date = osm_extract_date(EXTRACTS[0].raw_pbf_path)
+    print(f"OSM data date ({EXTRACTS[0].name} extract): {snapshot_date}")
+    write_metadata(
+        SAVE_DIR / DOWNLOAD_METADATA_FILE,
+        osm_snapshot_date = snapshot_date, url = EXTRACTS[0].url,
     )
 
     # The ingest filter drops values the crosswalk does not list, so count them on

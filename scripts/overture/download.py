@@ -32,13 +32,15 @@ Output file:
         Columns: overture_id, overture_name, taxonomy_l0, taxonomy_l1,
         taxonomy_l2, brand_name, confidence, geometry, source,
         overture_sources, overture_update_time
+    download_metadata.json — the release used, read by the publishing step
 """
 import shutil
 
 import pyarrow.parquet as pq
 from config_versioned import Config
 from openpois.io.boundary import get_us_pr_boundary
-from openpois.io.overture import download_overture_snapshot
+from openpois.io.overture import download_overture_snapshot, get_latest_release_date
+from openpois.publish.run_metadata import DOWNLOAD_METADATA_FILE, write_metadata
 
 # -----------------------------------------------------------------------------
 # Configuration constants
@@ -82,6 +84,8 @@ if __name__ == "__main__":
         cache_dir = BOUNDARY_DIR,
         coastline_buffer_m = COASTLINE_BUFFER_M,
     )
+    release_date = RELEASE_DATE or get_latest_release_date(bucket = S3_BUCKET)
+    print(f"Overture release: {release_date}")
     output_path = download_overture_snapshot(
         output_path = OUTPUT_PATH,
         taxonomy_allowlist = TAXONOMY_ALLOWLIST,
@@ -89,13 +93,17 @@ if __name__ == "__main__":
         coarse_bboxes = coarse_bboxes,
         bucket = S3_BUCKET,
         s3_region = S3_REGION,
-        release_date = RELEASE_DATE,
+        release_date = release_date,
         duckdb_memory_limit = DUCKDB_MEMORY_LIMIT,
         duckdb_threads = DUCKDB_THREADS,
         workers = DUCKDB_WORKERS,
     )
     n_rows = pq.read_metadata(output_path).num_rows
     print(f"Saved {n_rows:,} Overture POIs to {output_path}")
+    write_metadata(
+        SAVE_DIR / DOWNLOAD_METADATA_FILE,
+        overture_release = release_date, n_rows = n_rows,
+    )
 
     # -------------------------------------------------------------------------
     # Clean up intermediates

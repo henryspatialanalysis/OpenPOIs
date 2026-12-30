@@ -56,6 +56,11 @@ from openpois.models import dispersion, metrics
 from openpois.models.model_fitter import ModelFitter
 from openpois.models.osm_models import get_model_class
 from openpois.models.setup import prepare_data_for_model
+from openpois.publish.run_metadata import (
+    MODEL_METADATA_FILE,
+    git_commit,
+    write_metadata,
+)
 
 from _re_metadata import build_random_effects_metadata
 
@@ -215,6 +220,8 @@ if __name__ == "__main__":
     model_dir = config.get_dir_path("model_output", custom_version = model_version)
     model_dir.mkdir(parents = True, exist_ok = True)
     config.write_self("model_output", custom_version = model_version)
+    # Taken now: the working tree may move on during an hours-long fit.
+    code_commit = git_commit()
 
     # Data preparation ------------------------------------------------------>
     observations_path = args.observations or OBSERVATIONS_PATH
@@ -404,6 +411,13 @@ if __name__ == "__main__":
         flatten_param_draws(fitter.get_parameter_draws()).to_parquet(
             param_draws_path, index = False
         )
+
+    # Read by the publishing step, which names the fit's code in the README.
+    write_metadata(
+        model_dir / MODEL_METADATA_FILE,
+        git_commit = code_commit, model_type = model_type,
+        poi_sample_fraction = sample_fraction,
+    )
 
     # Predictive-fit metrics (models exposing a pointwise log-likelihood) ----->
     # Keep the per-block (draws x chunk) matrices small enough for a modest box:

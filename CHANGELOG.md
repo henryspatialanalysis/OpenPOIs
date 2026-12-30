@@ -12,6 +12,7 @@ Code changes for the next release. No data has been published with them yet.
 - **Recycling centres** (`amenity=recycling` with `recycling_type=centre`) are included
   under Other Amenity. Containers stay out.
 - **The snapshot keeps each Overture record's providers and last update.**
+- **Version details in the README are recorded by the pipeline**, not typed by hand.
 
 ## 2026-12-17-v0
 

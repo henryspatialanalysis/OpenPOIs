@@ -839,12 +839,14 @@ publish:
   public_base_url: "https://data.source.coop/henryspatialanalysis/openpois"
   credentials_file: "~/repos/openpois/.env.json"
   geohash_precision_sort: 6       # ~0.6 km x 1.2 km; within-partition sort key for spatial row-group pruning
-  # Values surfaced in the per-version README. Set each round until the
-  # pipeline captures them automatically (issue #54).
+  # Values surfaced in the per-version README. Leave these null: the downloads and
+  # the model fit record them in download_metadata.json / model_metadata.json (see
+  # openpois.publish.run_metadata). A value here is used, with a warning, only when
+  # the recorded one is missing.
   version_metadata:
-    osm_snapshot_date: "2026-12-16"   # YYYY-MM-DD Geofabrik extract date
-    overture_release: "2026-12-16.0"  # Overture Maps release ID, https://docs.overturemaps.org/release-calendar/
-    model_commit: null                # null → use current git HEAD; set a short SHA to pin
+    osm_snapshot_date: null   # YYYY-MM-DD date of the OSM data
+    overture_release: null    # e.g. "2026-12-16.0"
+    model_commit: null        # short SHA of the code that fitted the model
   # PMTiles generation — multi-zoom archives for OSM, conflated and Overture.
   # Site's View.minZoom is 10 (full-metro view). Zooms up to the archive's
   # top zoom are served directly; deeper views are lossless OL over-zooms of

@@ -27,6 +27,7 @@ import pyarrow.parquet as pq
 from config_versioned import Config
 
 from openpois.io.pmtiles import build_pmtiles
+from openpois.publish.run_metadata import resolve_overture_release
 
 # -----------------------------------------------------------------------------
 # Configuration
@@ -44,7 +45,7 @@ MIN_ZOOM = config.get("publish", "pmtiles", "min_zoom")
 MAX_ZOOM = config.get("publish", "pmtiles", "max_zoom")
 DROP_STRATEGY = config.get("publish", "pmtiles", "drop_strategy")
 EXTEND_ZOOMS = config.get("publish", "pmtiles", "extend_zooms_if_still_dropping")
-OVERTURE_RELEASE = config.get("publish", "version_metadata", "overture_release")
+OVERTURE_RELEASE = resolve_overture_release(config)
 
 
 # -----------------------------------------------------------------------------
