@@ -123,6 +123,15 @@ def main() -> None:
             "run. Used for ablation against the vetted set."
         ),
     )
+    parser.add_argument(
+        "--review-limit",
+        action = "store_true",
+        help = (
+            "Also write shadow_pairs_review.csv beside the output: the best "
+            "pair of each Overture row that scores 0.55 or more, above and "
+            "below min_shadow_match_score, to check that limit by hand (#59)."
+        ),
+    )
     args = parser.parse_args()
 
     config = Config("~/repos/openpois/config.yaml")
@@ -241,6 +250,10 @@ def main() -> None:
         min_prior_name_match_score = min_prior_name_match_score,
         drop_unlabeled = drop_unlabeled,
         max_ghost_age_years = max_ghost_age_years,
+        review_path = (
+            output_path.with_name("shadow_pairs_review.csv")
+            if args.review_limit else None
+        ),
     )
     elapsed = time.time() - t0
 

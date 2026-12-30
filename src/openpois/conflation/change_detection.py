@@ -143,6 +143,8 @@ def find_shadow_matches(
     identifier_weight: float,
     min_prior_name_match_score: float = 0.0,
     verbose: bool = False,
+    review_path: Path | None = None,
+    review_from: float = 0.55,
 ) -> pd.DataFrame:
     """Run a single-pass match between Overture rows and ghost rows.
 
@@ -176,6 +178,10 @@ def find_shadow_matches(
     Rationale: the 57-POI September-2026 sample found the loose matcher
     (any nearby ghost of the same type) 31% precise; demoting only the
     same-entity case is the release rule from 2026-09-24.
+
+    ``review_path`` writes the best pair of each Overture row that scores at least
+    ``review_from`` to a CSV, with ``above_limit``, to check the limit by hand (#59).
+    It does not change the result.
     """
     if len(unmatched_overture) == 0 or len(ghosts) == 0:
         return pd.DataFrame(
@@ -303,6 +309,24 @@ def find_shadow_matches(
         type_weight = type_weight,
         identifier_weight = identifier_weight,
     )
+
+    if review_path is not None:
+        near = select_best_matches(scored, min_score = review_from)
+        gi, oi = near["osm_idx"].to_numpy(), near["overture_idx"].to_numpy()
+        spots = unmatched_overture.geometry.iloc[oi]
+        pd.DataFrame({
+            "above_limit": near["composite_score"] >= min_match_score,
+            "score": near["composite_score"].round(4),
+            "distance_m": near["distance_m"].round(1),
+            "ghost_id": ghosts["ghost_id"].to_numpy()[gi],
+            "event_type": ghost_events[gi],
+            "ghost_name": ghost_names[gi], "overture_name": ov_names[oi],
+            "ghost_label": ghost_labels[gi], "overture_label": ov_labels[oi],
+            "overture_id": unmatched_overture["overture_id"].to_numpy()[oi]
+            if "overture_id" in unmatched_overture.columns else None,
+            "lon": spots.x.to_numpy(), "lat": spots.y.to_numpy(),
+        }).sort_values("score").to_csv(review_path, index = False)
+        print(f"  Wrote {len(near):,} pairs scoring >= {review_from} to {review_path}")
 
     matches = select_best_matches(scored, min_score = min_match_score)
     return matches[
@@ -812,6 +836,7 @@ def apply_shadow_match(
     drop_unlabeled: bool = False,
     max_ghost_age_years: float | None = None,
     verbose: bool = True,
+    review_path: Path | None = None,
 ) -> dict:
     """Post-process a conflated dataset with the change-detection penalty.
 
@@ -973,6 +998,7 @@ def apply_shadow_match(
             identifier_weight = identifier_weight,
             min_prior_name_match_score = min_prior_name_match_score,
             verbose = verbose,
+            review_path = review_path,
         )
         if verbose:
             print(

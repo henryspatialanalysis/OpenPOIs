@@ -691,7 +691,9 @@ conflation:
     # all-zero L0 bits and no affinity table, so its type score is binary on
     # exact shared_label equality, and it supplies no identifier arrays so it
     # always uses the no-identifier weight set.
-    # NOT yet exercised: set after the 20260729 run, takes effect next run.
+    # In force since the 20260902 run, where it cut the matches from 62,248 to
+    # 30,340. Nobody has checked what it leaves out: run apply_change_detection.py
+    # with --review-limit and judge 50 pairs just below it and 50 just above (#59).
     min_shadow_match_score: 0.70
     # rapidfuzz.fuzz.token_set_ratio threshold below which an OSM name
     # change is considered a "substantial rename" rather than a typo
