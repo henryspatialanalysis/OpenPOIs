@@ -1271,7 +1271,7 @@ requires-dist = [
     { name = "blackjax", specifier = ">=1.5" },
     { name = "boto3", specifier = ">=1.42" },
     { name = "config-versioned", specifier = ">=0.2" },
-    { name = "duckdb", specifier = ">=1.4" },
+    { name = "duckdb", specifier = ">=1.4.1,<1.4.3" },
     { name = "fastprogress", specifier = ">=1.1" },
     { name = "geopandas", specifier = ">=1.1" },
     { name = "jax", specifier = ">=0.10" },

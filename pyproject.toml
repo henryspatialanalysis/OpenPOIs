@@ -25,7 +25,9 @@ dependencies = [
     "blackjax>=1.5",
     "boto3>=1.42",
     "config-versioned>=0.2",
-    "duckdb>=1.4",
+    # 1.4.1 and 1.4.2 pass a full Overture download. 1.4.4 and 1.5.0-1.5.2 crash on it
+    # under WSL2 (duckdb/duckdb#21669).
+    "duckdb>=1.4.1,<1.4.3",
     "fastprogress>=1.1",
     "geopandas>=1.1",
     "jax>=0.10",
