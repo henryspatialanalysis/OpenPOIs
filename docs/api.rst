@@ -37,17 +37,13 @@ from ``openpois.conflation.calibration``, applied as the final pipeline stage.
 openpois.conflation.calibration_fit
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Fit per-segment existence-confidence calibration curves from an external
-validation sample. Implements a model-assisted difference estimator on the
-validation's two-phase design: a low-dimensional working model for
-P(exists | verdict class, score) predicts every phase-1 row, and the
-design-weighted residuals of the human-labeled subsample correct it. The matched
-segment's two source scores are combined by a monotone bilinear interaction index
-(fitted on the rescaled logits under constraints that keep it nondecreasing in
-both scores) rather than a fixed blend; the log-odds pool, an additive isotonic
-index and a doubly-monotone cell surface remain available for comparison.
-Uncertainty comes from a verdict-class-stratified two-phase bootstrap whose band is
-computed directly on the published bins.
+The calibration estimator of the releases 2026-07-30 and 2026-09-02, kept for
+comparison; ``openpois.conflation.calibration_bayes`` replaced it in October 2026. It
+fits one curve per segment from an external validation sample, with a model-assisted
+difference estimator on the validation's two-phase design: a working model for
+P(exists | verdict class, score) predicts every phase-1 row, and the design-weighted
+residuals of the human-labeled subsample correct it. The matched segment's two scores
+are combined by a monotone interaction index.
 
 .. automodule:: openpois.conflation.calibration_fit
    :members:
@@ -68,18 +64,26 @@ confidence, unnamed POIs) in a ``calibration_flag`` column.
    :undoc-members:
    :show-inheritance:
 
-openpois.conflation.calibration_bayes (experimental)
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+openpois.conflation.calibration_bayes
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-A Bayesian alternative to the calibration estimator, under evaluation and not used in
-published data. Each segment gets a monotone, range-bounded quadratic B-spline of its
-score(s); the matched segment's surface is doubly monotone without constraining the
-sign of the interaction. The curves are fit in JAX with BlackJAX NUTS. The preferred
-data layer treats human-labeled rows as labelled, and the remaining rows' LLM verdicts
-as fractional labels whose accuracy, P(exists | segment, verdict), comes from the
-design-weighted human labels and is passed in as data.
+The calibration estimator used for published data since October 2026. Each segment
+gets a monotone, range-bounded quadratic B-spline of its score(s); the matched segment's
+surface is doubly monotone without constraining the sign of the interaction. The curves
+are fit in JAX with BlackJAX NUTS. Human-labeled rows count as labelled, and the LLM
+verdicts of the other rows count as fractional labels whose accuracy, P(exists |
+segment, verdict), comes from the design-weighted human labels and is passed in as
+data.
 
 .. automodule:: openpois.conflation.calibration_bayes
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.calibration_ht
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.calibration_ht
    :members:
    :undoc-members:
    :show-inheritance:
@@ -97,6 +101,87 @@ used for type-agreement scoring.
    :members:
    :undoc-members:
    :show-inheritance:
+
+openpois.conflation.outlines
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.outlines
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.chunking
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.chunking
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.spill
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.spill
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.dedup_overture
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.dedup_overture
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.dedup_osm_brand
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.dedup_osm_brand
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.stable_ids
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.stable_ids
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.ghost_osm
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.ghost_osm
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.change_detection
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.change_detection
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.manual_overrides
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.manual_overrides
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.conflation.big_box
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.conflation.big_box
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 
 ----
 
@@ -199,6 +284,47 @@ the repo root (``publish.credentials_file``). Tokens last about an hour.
    :undoc-members:
    :show-inheritance:
 
+openpois.io.osm_history_incremental
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.io.osm_history_incremental
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.io.boundary
+~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.io.boundary
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.io.census_areas
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.io.census_areas
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.io.indicators
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.io.indicators
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.io.pmtiles
+~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.io.pmtiles
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+
 ----
 
 models
@@ -265,6 +391,23 @@ and random-effects model variants.
    :undoc-members:
    :show-inheritance:
 
+openpois.models.reconstruct
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.models.reconstruct
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.models.diagnostics
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.models.diagnostics
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+
 ----
 
 osm
@@ -292,6 +435,44 @@ observation records, and renders single-panel and faceted multi-panel
 figures saved as PNG files.
 
 .. automodule:: openpois.osm.change_plots
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.osm.lifecycle
+~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.osm.lifecycle
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.osm.residential
+~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.osm.residential
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+
+----
+
+publish
+-------
+
+openpois.publish.build_readme
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.publish.build_readme
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.publish.run_metadata
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.publish.run_metadata
    :members:
    :undoc-members:
    :show-inheritance:

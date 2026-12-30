@@ -1,8 +1,31 @@
-# Vue 3 + Vite
+# OpenPOIs website
 
-This template should help get you started developing with Vue 3 in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+The map at openpois.org: Vue 3, Vite and OpenLayers.
 
-Learn more about IDE Support for Vue in the [Vue Docs Scaling up Guide](https://vuejs.org/guide/scaling-up/tooling.html#ide-support).
+```bash
+npm install
+npm run dev       # local server
+npm test          # unit tests in tests/, with Node's own test runner
+npm run build     # production build in dist/
+```
+
+## Map links
+
+The address of the map holds the view, the source and the place types, and the Share
+button copies it:
+
+```
+#<zoom>/<lat>/<lon>[?source=<source>&show=<types> | &hide=<types>]
+#18/40.758/-73.9855?source=osm&show=shop,craft
+```
+
+- `source` is `conflated`, `osm` or `overture`. It is left out for `conflated`.
+- `show` lists the place types that are on, `hide` the ones that are off, whichever is
+  shorter. Neither means the default filters. An empty `show=` means that nothing is on.
+- Unknown names are ignored, and older links without the `?` part still work.
+
+The format is in `src/composables/viewLink.js`, with tests in `tests/viewLink.test.js`.
+Links that people have shared depend on it, so keep reading the old forms.
 
 ## Maintenance
 

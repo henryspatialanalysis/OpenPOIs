@@ -352,7 +352,7 @@ follow-up.
   off at small scales. The pipeline does **not** use `ST_Distance_Sphere`
   anywhere — distance work goes through `sklearn.neighbors.BallTree` with
   the haversine metric — but any new code touching this area should avoid it
-  until the DuckDB pin is bumped (issue #75).
+  until the code runs on DuckDB 2.0 (issue #81) and the function is checked again.
 
 ## Vetting tool
 

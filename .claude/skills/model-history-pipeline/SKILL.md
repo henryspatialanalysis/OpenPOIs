@@ -36,11 +36,15 @@ End-to-end: Geofabrik full-history PBFs → observations table → fitted λ →
    ```
    Uses `osm_data.tag_key` (e.g., `name`) to flag change/deletion per POI version, then assigns shared taxonomy labels from the conflation crosswalk and explodes rows per label. One row = (POI version, shared_label). Rows with no matching taxonomy category are dropped.
 
+   **Before the next refit, load `recycling_type` here (#72).** Since 2026-12-29 a recycling place counts only with `recycling_type=centre`, but `format_tabular.py` keeps only the `download.osm.filter_keys` columns, and `assign_osm_shared_label` cannot apply the rule to a table without that column. Left as it is, roadside bins enter the fit as Other Amenity. See [docs/taxonomy-setup.md](../../docs/taxonomy-setup.md).
+
 3. **Pick a modeling config and fit λ** — see [skills/iterate-model-types](../iterate-model-types/SKILL.md) for choosing `model_type` / `group_key`.
    ```bash
    python scripts/models/osm_turnover.py            # default_model_type: random_effects
    ```
    The config default is now `random_effects` (location-aware: λ on POI type + MSA + urbanicity + interaction), written to `versions.model_output` (`{date}_by_shared_label`).
+
+   The fit also writes `model_metadata.json` with its code commit, which the published README names. Fit from committed code, and keep the file with the model when you copy it to another machine.
 
    > **Any fit used to rate a snapshot must be a full-data fit.** `poi_sample_fraction` defaults to `1.0` and should stay there — expect **~5.5 h**. Do not "save time" by sampling: at 1% the `amenity_msa` interaction collapses from ~4,000 active cells to ~18, the per-label and per-MSA levels thin out with it, and the resulting confidence estimates are much weaker *and not comparable to the previous month's*. Nothing in the output looks broken, which is what makes it dangerous — the 2026-07-27 run nearly shipped a 1% fit this way. `apply_model_random_effects.py` now reads the sample fraction out of the fit's own `config.yaml` and refuses to rate a sampled fit unless `--allow-sampled-fit` is passed. Sampling is for exploratory sweeps only; pass `--sample-fraction 0.01` on the command line rather than editing the config.
 

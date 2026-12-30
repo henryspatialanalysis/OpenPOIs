@@ -182,6 +182,12 @@ See :mod:`openpois.models.apply`.
 Adds geohash columns and writes a Hive-style partitioned dataset so the web
 map can fetch only the tiles it needs. Output: ``osm_snapshot_partitioned/``.
 
+The published columns ``turnover_conf_mean``, ``turnover_conf_lower`` and
+``turnover_conf_upper`` hold the confidence from Step 1. They are the result of the
+turnover model, not the calibrated probability that the conflated dataset calls
+``conf_mean``. The old names ``conf_mean``, ``conf_lower`` and ``conf_upper`` are
+published beside them for one release and are then dropped from this dataset.
+
 See :mod:`openpois.io.geohash_partition`.
 
 **Step 3 — Build OSM PMTiles**

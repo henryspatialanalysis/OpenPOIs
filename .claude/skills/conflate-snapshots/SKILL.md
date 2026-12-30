@@ -91,6 +91,14 @@ Publishing from the remote: after Nat's local `source-coop login`, run
      `weights_with_identifier` when both sides carry a website/phone/wikidata,
      else the flat `distance_weight` / `name_weight` / `type_weight` /
      `identifier_weight`. Both sum to 1.0.
+   - `match_options` — optional matching rules, **all off**. Turn one on only after its
+     precision sample: `scripts/conflation/compare_match_options.py` lists the pairs it
+     changes, and the pass rule is in
+     [docs/match-scoring.md](../../docs/match-scoring.md#optional-rules-conflationmatch_options-all-off).
+   - `overture_internal_dedup.keep_published_record` — off. When on, a place that Overture
+     lists more than once keeps the record of the last release, unless another one's
+     confidence is higher by more than `margin`. `run_summary.md` counts the switched
+     records either way.
    - `type_affinity_k` — shrinkage for the type-affinity table (rebuild after changing).
    - Changing any of these reshapes match counts — run with `--test` first (Seattle
      bbox; writes `conflated_test.parquet`, not the production file).
@@ -109,8 +117,7 @@ Publishing from the remote: after Nat's local `source-coop login`, run
                             # 20261022 (15.4M Overture rows; 21.9 GB on 20260902):
                             # at the laptop's 24 GB WSL cap, so run on openpois-01
    make conflate TEST=1     # Seattle bbox dry run
-                            # (writes conflated_baseline_test.parquet, but
-                            # `make apply_cd TEST=1` reads conflated_baseline.parquet)
+                            # (every stage reads and writes *_test.parquet files)
 
    # Sub-targets for partial re-runs:
    make build_ghosts        # ghosts only

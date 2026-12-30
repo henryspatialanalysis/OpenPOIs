@@ -66,6 +66,14 @@ waits on Nat.
    Run `make download_history PLAN=1` first: it prints the diff sequences each of the four feeds would fetch (US, PR, USVI, American Oceania) without downloading anything. Incremental history downloads ~0.4 GB/month and takes ~15–20 min: download ~10 min over the throttled Geofabrik link, XML parse ~6 s/file, replay and parquet write a few minutes. The output lands in the new `osm_data/<v>/` with a `history_coverage.json`.
 
    **Gotcha — diff retention (~131 days).** If the base run is older than that, the run fails with `DiffsUnavailableError` (the first needed sequence has been pruned). Set `history_mode: full` for that month (cookie required) and point `base_version` at it afterwards. A chain of 12 incremental months logs a warning; schedule a full run then. The run also refuses when the taxonomy crosswalk has **widened** the ingest filter since the base; newly scoped values would have no earlier history, so run `full`.
+
+   Each snapshot download also writes `download_metadata.json` beside its output: the
+   date of the OSM data, or the Overture release. The published README and the Overture
+   tiles read it, so there is nothing to type into `publish.version_metadata`. **If you
+   reuse a snapshot from before 2026-12-29,** it has no such file: write it by hand, for
+   example `{"osm_snapshot_date": "2026-12-16"}`. See
+   [docs/data-versioning.md](../../docs/data-versioning.md).
+
    Each loader pulls 4 extracts in sequence: `us`, `pr`, `usvi`, `american_oceania`. Per-source details, auth, and schema quirks are in [docs/data-sources.md](../../docs/data-sources.md).
 
    **After the Overture download, run the monthly confidence-drift gate** (quick, ~2 min):
@@ -82,6 +90,16 @@ waits on Nat.
    new (not yet downloaded) one and the month-over-month diff is skipped without an
    error, so pass the prior month explicitly:
    `--prior-snapshot ~/data/openpois/snapshots/overture/<prior>/overture_snapshot.parquet`.
+
+   **After the OSM download, run the crosswalk check** (reporting only, never fails a run):
+   ```bash
+   python scripts/osm_snapshot/compare_crosswalk.py
+   ```
+   It lists crosswalk rows that match no place, and common `craft`, `historic` and
+   `landuse` values with no row. The ingest filter drops those values, so the counts come
+   from `tag_counts.csv`, which the download writes from the raw US file before deleting
+   it. Bring new values to Nat; ones left out on purpose go under
+   `download.osm.crosswalk_check.reviewed` in `config.yaml`.
 
    **Gotcha — interrupted snapshot runs**: all 4 extracts share `~/data/openpois/snapshots/osm/<v>/parse_chunks/`. If a run dies between extracts, leftover chunks from extract N may be silently mistaken for extract N+1's parsed output on resume (the parser short-circuits on existing chunks). Before resuming an interrupted snapshot run, nuke the work dir:
    ```bash
