@@ -4,6 +4,10 @@
 import os
 import sys
 
+# Load the real pandas (and numpy) before the mocks below replace pyarrow, which
+# pandas checks at import.
+import pandas  # noqa: F401
+
 sys.path.insert(0, os.path.abspath("../src/"))
 
 # -- Project information -------------------------------------------------------
@@ -26,13 +30,12 @@ templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 # Mock heavy imports so Sphinx can parse docstrings without installing the
-# full project environment in CI.
+# full project environment in CI. numpy and pandas are real: several modules use
+# their values at import, which a mock cannot stand in for.
 autodoc_mock_imports = [
     "jax",
     "jaxlib",
     "blackjax",
-    "numpy",
-    "pandas",
     "geopandas",
     "shapely",
     "fiona",
@@ -50,6 +53,14 @@ autodoc_mock_imports = [
     "overturemaps",
     "plotnine",
     "mizani",
+    "rapidfuzz",
+    "tldextract",
+    "pygeohash",
+    "pyogrio",
+    "pyproj",
+    "tqdm",
+    "boto3",
+    "botocore",
 ]
 
 # Napoleon settings
