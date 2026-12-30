@@ -7,6 +7,8 @@
 Core functions for fitting Bayesian hierarchical models using JAX.
 """
 
+from __future__ import annotations
+
 import os
 
 from numpy.random import randint

@@ -407,6 +407,22 @@ openpois.models.diagnostics
    :undoc-members:
    :show-inheritance:
 
+openpois.models.dispersion
+~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.models.dispersion
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+openpois.models.metrics
+~~~~~~~~~~~~~~~~~~~~~~~
+
+.. automodule:: openpois.models.metrics
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 
 ----
 

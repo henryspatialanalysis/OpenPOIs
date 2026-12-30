@@ -10,6 +10,8 @@ The likelihood is Bernoulli on a binary change indicator, with
 P(change) = 1 - exp(-rate) derived from a Poisson event rate.
 """
 
+from __future__ import annotations
+
 import jax
 import jax.numpy as jnp
 import jax.random as jrd
