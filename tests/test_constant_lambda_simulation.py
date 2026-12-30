@@ -32,6 +32,10 @@ from openpois.models.setup import prepare_data_for_model
 
 
 NUM_DRAWS = 500
+# The two recovery tests ask whether a 95% interval holds the true value, so with new
+# random data each run they fail by chance about 1 time in 12 (issue #76). Other seeds
+# pass as often as they should; the limits stay as they were.
+SEED = 20261229
 
 
 def _simulate_zie_frame(
@@ -145,7 +149,7 @@ def test_zie_recovery_lambda_and_delta():
     true_log_lambda = np.log(0.05)
     true_delta = 0.05
     true_logit_delta = float(np.log(true_delta / (1.0 - true_delta)))
-    key = jax_rng()
+    key = jax_rng(SEED)
     key_sim, key_fit = jrd.split(key)
     df = _simulate_zie_frame(
         key_sim,
@@ -304,7 +308,7 @@ def test_multi_observation_individuals_recover_lambda():
     ``last_obs_timestamp`` default the 95 % posterior covers truth.
     """
     true_log_lambda = np.log(0.15)
-    key = jax_rng()
+    key = jax_rng(SEED)
     key_sim, key_fit = jrd.split(key)
     raw = _simulate_raw_observations(
         key_sim,

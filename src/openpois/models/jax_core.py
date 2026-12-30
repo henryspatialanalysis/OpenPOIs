@@ -66,12 +66,11 @@ def enable_high_precision():
     jax.config.update("jax_enable_x64", True)
 
 
-def jax_rng():
+def jax_rng(seed: int | None = None):
     """
-    Generate a JAX random key.
+    Generate a JAX random key: a new one each call, or the one of ``seed``.
     """
-    rng = jrd.PRNGKey(randint(2**32 - 1))
-    return rng
+    return jrd.PRNGKey(randint(2**32 - 1) if seed is None else seed)
 
 
 def random_markov_chain(
