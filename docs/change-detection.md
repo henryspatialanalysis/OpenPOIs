@@ -295,8 +295,8 @@ Every change to the matcher rules or thresholds must clear this before the
 next published run: `make conflate TEST=1` (Seattle clip) →
 `scripts/conflation/diff_change_detection.py` → sample ≥ 100 demoted POIs
 (all of them if fewer) → vet each one (listing actually closed or moved?)
-with [vetting_viz/](../vetting_viz/) or a Sonnet fan-out (prompt pattern in
-the master plan's appendix) → **precision ≥ 70% required to ship**. Record
+with [vetting_viz/](../vetting_viz/) or with agents (prompt and merge check in the
+`verify-pipeline-run` skill, "Change-detection sample") → **precision ≥ 70% required to ship**. Record
 the measured number and the rule change under "Methods changes" in
 [CHANGELOG.md](../CHANGELOG.md); Close's threshold documentation reads that
 section monthly. The 2026-09-24 same-entity rule has not yet been measured

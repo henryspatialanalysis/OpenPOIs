@@ -101,6 +101,52 @@ Confirm `conf_mean`, `conf_lower`, `conf_upper` columns are populated for every 
 - `match_diagnostics.parquet` for per-pair forensics when specific matches look wrong.
 - **Territory match rates**: expect **lower** OSM × Overture match rates in territories than in CONUS — smaller mapper communities on both sides mean more source-only POIs. A territory match rate that looks CONUS-like is suspicious (possibly accepting cross-territory candidates with overly loose thresholds, or the conflation polygon clip missed a region).
 
+- **`run_summary.md`** also lists the Overture records that switched, the big stores
+  listed twice, and each manual override as applied or unmatched.
+
+## Change-detection sample
+
+The release gate: at least 70% of a random sample of demoted places are really closed,
+replaced or moved ([docs/change-detection.md](../../../docs/change-detection.md)).
+
+1. Draw 120 rows with `scripts/conflation/sample_cd_vetting.py`.
+2. Split them into files of 15 rows and give each to one agent, with the prompt below. Ask
+   Nat before starting the agents.
+3. `python scripts/conflation/merge_cd_vetting.py --sample <sample.csv> --results
+   <result_*.json> --out <merged.json>`. It refuses the merge when an id was not sent, a
+   name does not belong to its id, or no search was made. Send only the listed places
+   again.
+4. Check the `UNCLEAR` rows once more only if they decide the gate.
+
+Prompt (since 2026-12-29; in December the first pass searched little, left 36 of 120 places
+unclear, and twice numbered rows by position instead of using their ids):
+
+```
+You check whether places on a map are really gone. Read <FILE>.csv. For each row, OSM
+mappers removed, renamed or closed the place in `ghost_prior_name`
+(`shadow_event_type`), and Overture still lists it as `name` at `lat`, `lon`.
+
+For EVERY row:
+1. Make at least one web search, for the name with the street or the city. The fields in
+   the file are not evidence. If the first search does not settle it, search again: for
+   recent reviews, for "closed" or "moved", and for what is at that address now.
+2. Look at the history of the OSM element (https://www.openstreetmap.org/api/0.6/<type>/<id>/history.json;
+   the id is in `shadow_ghost_id`). A mapper may only have merged a point into a building.
+3. Choose one verdict:
+   CLOSED     closed for good
+   REPLACED   another business is there now
+   MOVED      it left this address and is open elsewhere
+   OPEN_HERE  it is open at this address
+   UNCLEAR    two different searches did not settle it
+   No result at all means UNCLEAR, never CLOSED.
+
+Write <RESULT>.json: a list with one object per row, in this form and nothing else:
+{"overture_id": copied from the row, never a row number, "name": copied from the row,
+ "verdict": "...", "confidence": "HIGH" | "MEDIUM" | "LOW", "n_searches": number of
+ searches for this row, "osm_change": "...", "evidence": "one or two sentences",
+ "urls": [pages you opened or whose search result you read]}
+```
+
 ## Confidence calibration
 
 ```
