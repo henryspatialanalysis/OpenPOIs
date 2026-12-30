@@ -5,123 +5,82 @@ unified superset. The output includes matched pairs, unmatched OSM POIs, and
 unmatched Overture POIs.
 
 `conflate.py` alone writes *uncalibrated* confidence. The full national
-pipeline is `make conflate`, which runs matching, change detection, and then
-confidence calibration — the last stage replaces the blended/downweighted
+pipeline is `make conflate`, which runs matching, change detection, confidence
+calibration and manual overrides. Calibration replaces the blended/downweighted
 confidence with a calibrated P(exists and open) per detection segment. See
-`../../.claude/docs/confidence-calibration.md`.
+[confidence-calibration.md](../../.claude/docs/confidence-calibration.md).
 
 ## Usage
 
 ```bash
-# Full run (~22M POIs; peak RSS ~10 GB projected, phase-by-phase logged to stdout)
-python scripts/conflation/conflate.py
-
-# Test mode (Seattle bbox, ~30k + ~19k POIs)
-python scripts/conflation/conflate.py --test
+make conflate             # the full national pipeline
+make conflate_baseline    # matching and stable ids only
+make conflate TEST=1      # Seattle bbox; writes *_test.parquet files
 ```
 
-Output: `~/data/openpois/conflation/{version}/conflated_baseline.parquet`
-(matching only). The canonical `conflated.parquet` is produced at the end of
-`make conflate`, after change detection and calibration.
+Output, in `directories.conflation` for the version in `config.yaml`:
+`conflated_baseline.parquet` (matching only) and `conflated.parquet`, the final file after
+change detection, calibration and manual overrides. Run the national pipeline on the
+pipeline host: matching peaks above 20 GB of memory. The `conflate-snapshots` skill has the
+full procedure.
+
+`conflate.py` without `--output-suffix=baseline` writes straight to `conflated.parquet`,
+so use the make targets.
 
 ## Algorithm Overview
 
 ### 1. Taxonomy Crosswalk
 
-A CSV file (`src/openpois/conflation/data/taxonomy_crosswalk.csv`) maps between
-OSM tag key/value pairs and Overture taxonomy categories. Each row defines:
+Files in `src/openpois/conflation/data/` give every POI one `shared_label` and a search
+radius:
 
-| Column | Description |
+| File | Content |
 |--------|-------------|
-| `osm_key` | OSM tag key (amenity, shop, healthcare, leisure) |
-| `osm_value` | OSM tag value (e.g. restaurant, supermarket) |
-| `overture_l0` | Overture L0 category (e.g. food_and_drink) |
-| `overture_l1` | Overture L1 category (e.g. restaurant) |
-| `poi_category` | Unified category label |
-| `match_radius_m` | Maximum spatial match distance (meters) |
+| `taxonomy_crosswalk_openstreetmap.csv` | OSM key and value to `shared_label` |
+| `taxonomy_crosswalk_overture_maps.csv` | Overture taxonomy path (L0 to L3) to `shared_label` |
+| `match_radii.csv` | Search radius per `shared_label` |
+| `top_level_matches.csv` | OSM keys that go with each Overture L0 category |
+| `type_affinity.csv` | How alike two labels are, for the type score |
 
-OSM POIs are assigned categories using the filter key priority order (shop >
-healthcare > leisure > amenity). If the specific tag value is not in the
-crosswalk, a wildcard (`*`) fallback for that key is used (default 50m radius).
-
-Overture POIs are matched using a 4-tier cascade from most to least specific:
-(L0, L1, L2), then (L0, L2), then (L0, L1), then L0-only.
+An OSM POI is labelled by its first mapped key, in the order of `download.osm.filter_keys`.
+Only `shop` and `healthcare` have a wildcard for values that are not listed. An Overture POI
+goes through six steps, from the full L0 to L3 path down to L0 alone. See
+[taxonomy-setup.md](../../.claude/docs/taxonomy-setup.md).
 
 ### 2. Spatial Candidate Search
 
-A scikit-learn `BallTree` with haversine metric is built on all Overture POI
-centroids. OSM POIs are queried in chunks of 500k to control memory. For each
-OSM POI, all Overture POIs within that POI's category-specific match radius are
-returned as candidates.
-
-Match radii vary by POI type:
-- Private businesses (restaurants, shops): ~50m
-- Mid-size facilities (clinics, sports centres): ~75-100m
-- Areal features (parks, hospitals, stadiums): ~150-200m
+First, `dedup_overture.py` removes places that Overture lists more than once. The POIs of
+both sources are then split into spatial chunks of about 200,000
+(`conflation.chunk_target_pois`). In each chunk a `BallTree` returns all Overture centroids
+within the search radius of each OSM centroid: 25 to 200 m by label, and never more than
+`conflation.max_radius_m`.
 
 ### 3. Match Scoring
 
-Each candidate pair receives a composite score from four weighted components:
-
-**Distance score (weight: 0.25)**
-Linear decay from 1.0 (0 meters) to 0.0 (at the match radius threshold).
-
-```
-distance_score = 1.0 - (distance_m / match_radius_m)
-```
-
-**Name score (weight: 0.30)**
-The maximum `rapidfuzz.fuzz.token_set_ratio` across up to four comparisons:
-- OSM `name` vs Overture `overture_name`
-- OSM `brand` vs Overture `brand_name`
-- OSM `name` vs Overture `brand_name` (cross-compare)
-- OSM `brand` vs Overture `overture_name` (cross-compare)
-
-Token set ratio handles brand-as-subset patterns well (e.g. "Starbucks" vs
-"Starbucks Coffee" = 100%). When all names and brands are null on both sides,
-the score is set to 0.5 (neutral) rather than 0 to avoid penalizing unnamed
-POIs.
-
-**Type taxonomy score (weight: 0.25)**
-Compares the unified `poi_category` assigned to each POI:
-- Exact category match: 1.0
-- Same broad group (both food_and_drink, both shopping, etc.): 0.5
-- Different broad groups: 0.0
-- One or both unmapped: 0.5 (neutral)
-
-**Identifier score (weight: 0.20)**
-Reserved for exact matches on `website`, `phone`, and `brand:wikidata`. Since
-Overture's current schema does not expose these fields, this component returns
-a neutral 0.5 for all pairs. It will become active when Overture adds these
-identifiers.
-
-**Composite score:**
-```
-composite = 0.25 * distance + 0.30 * name + 0.25 * type + 0.20 * identifier
-```
+A pair is scored from 0 to 1 on distance, name, type and shared identifiers (website, phone,
+brand Wikidata id). The weights depend on the pair: identifiers count only when both sides
+have one of the same kind. The weights, the reasons for them, the checks behind the limit
+of 0.70 and the optional rules are in
+[match-scoring.md](../../.claude/docs/match-scoring.md); the type score is in
+[type-affinity-metric.md](../../.claude/docs/type-affinity-metric.md).
 
 ### 4. One-to-One Match Selection
 
-Candidate pairs with composite score >= 0.67 (configurable) are eligible. A
-greedy algorithm assigns matches:
-
-1. Sort all eligible pairs by composite score (descending).
-2. Iterate: assign the pair if neither the OSM POI nor the Overture POI has
-   been assigned yet.
-3. Skip pairs where either side is already taken.
-
-This produces a strict one-to-one mapping. The greedy approach is O(n log n)
-and produces near-optimal results since most POIs have a clearly dominant match.
+Pairs that score at least `conflation.min_match_score` are taken in order of score. A pair is
+skipped when either side is already matched. Ties go to the shorter distance, then to the
+order of the source ids, so the row order of the input does not matter. A pair near the
+border of a chunk is kept only by the chunk that holds its OSM POI. If an Overture POI is
+still matched twice, the higher score wins.
 
 ### 5. Confidence Merging
 
-Let `w` = `overture_confidence_weight` (default 0.7, configurable). This
-represents our trust in Overture relative to OSM.
+These values are *uncalibrated*, and calibration replaces them later. `w` is
+`conflation.overture_confidence_weight` (0.7).
 
 **Matched pairs:**
 ```
-osm_weight     = 1 / (1 + w)      # ~0.77 with w=0.3
-overture_weight = w / (1 + w)      # ~0.23 with w=0.3
+osm_weight      = 1 / (1 + w)      # 0.59 with w = 0.7
+overture_weight = w / (1 + w)      # 0.41 with w = 0.7
 
 conf_mean  = osm_conf_mean  * osm_weight + overture_confidence * overture_weight
 conf_lower = osm_conf_lower * osm_weight + overture_confidence * overture_weight
@@ -146,9 +105,10 @@ On ties (both Points, both Polygons), the OSM geometry is used.
 
 ### 7. Tag Conflict Resolution
 
-For name and brand, the source with higher confidence for that specific POI
-determines the value. Both original values are preserved with source-prefixed
-columns (`osm_name`, `overture_name`, `osm_brand`, `overture_brand`).
+Name, brand, street, city, state, postcode, country, phone and website come from the source
+with the higher confidence for that POI. If it has no value, the other source fills it in.
+The original values are kept in columns with a source prefix (`osm_name`, `overture_name`,
+`osm_brand`, `overture_brand`, and so on).
 
 ### 8. OSM Same-Brand Dedup
 
@@ -222,6 +182,10 @@ into 8,727 kept rows, 2,334 of which take a building's geometry.
 
 ## Output Schema
 
+The main columns. The file also has the address and contact columns of each source, and
+the later stages add their own (`shadow_*`, `original_conf_mean`,
+`conf_mean_uncalibrated`, `calibration_flag`).
+
 | Column | Type | Description |
 |--------|------|-------------|
 | `unified_id` | str | Release-stable opaque id (`opoi_` + 16 base32 chars), set by `assign_stable_ids.py`; `conflate.py` writes a provisional `matched:{n123}_{overture_id}` / `osm:{w123}` / `overture:{overture_id}` that the stage replaces |
@@ -229,10 +193,10 @@ into 8,727 kept rows, 2,334 of which take a building's geometry.
 | `osm_type` | str, nullable | `node`, `way` or `relation` |
 | `osm_id` | int64, nullable | OpenStreetMap element ID |
 | `overture_id` | str, nullable | Overture place ID |
-| `name` | str, nullable | Best name (from higher-confidence source) |
-| `brand` | str, nullable | Best brand (from higher-confidence source) |
-| `poi_category` | str | Unified category from crosswalk |
-| `conf_mean` | float64 | Blended confidence score |
+| `name` | str, nullable | Best name (section 7) |
+| `brand` | str, nullable | Best brand (section 7) |
+| `shared_label` | str | Unified category from the crosswalk |
+| `conf_mean` | float64 | Blended confidence; the calibrated probability in the final `conflated.parquet` |
 | `conf_lower` | float64, nullable | Lower confidence bound |
 | `conf_upper` | float64, nullable | Upper confidence bound |
 | `match_score` | float64, nullable | Composite match score (matched pairs only) |
@@ -250,84 +214,45 @@ into 8,727 kept rows, 2,334 of which take a building's geometry.
 
 ## Configuration
 
-All parameters are configurable in `config.yaml` under the `conflation` section:
+All settings are in the `conflation` section of `config.yaml`, with a comment on each. The
+ones that change which pairs match:
 
-```yaml
-conflation:
-  overture_confidence_weight: 0.7   # Trust in Overture relative to OSM
-  min_match_score: 0.67             # Minimum composite score for a match
-  max_radius_m: 200                 # Global upper bound on search radius
-  default_radius_m: 50              # Default radius for unmapped categories
-  distance_weight: 0.25             # Weight for distance score component
-  name_weight: 0.30                 # Weight for name score component
-  type_weight: 0.25                 # Weight for type taxonomy score component
-  identifier_weight: 0.20           # Weight for identifier score component
-  chunk_size: 500_000               # OSM rows per BallTree query batch
-  osm_brand_dedup:                  # Section 8; on the merged rows
-    enabled: true
-    radius_m: 50
-    min_name_score: 90
-    labels: ["Pharmacy", "Gas Station", ...]  # 19 labels; null = every label
-  test_bbox:                        # Geographic filter for --test mode
-    xmin: -122.45
-    ymin: 47.50
-    xmax: -122.25
-    ymax: 47.70
-```
+| Setting | Effect |
+|---|---|
+| `min_match_score` | Lowest score for a match |
+| `distance_weight`, `name_weight`, `type_weight`, `identifier_weight` | Weights for pairs with no identifier to compare |
+| `weights_with_identifier` | Weights for the other pairs |
+| `same_domain_websites_comparable`, `identifier_max_phone_holders` | Which websites and phones are compared |
+| `max_radius_m`, `default_radius_m` | Upper limit of the search radius, and the radius for labels without one |
+| `overture_internal_dedup` | Removal of places Overture lists more than once |
+| `osm_brand_dedup` | Section 8 |
+| `match_options` | Optional rules, all off |
 
-## Taxonomy Migration Notice
+After changing any of these, repeat the precision check in
+[match-scoring.md](../../.claude/docs/match-scoring.md).
 
-Overture Maps is transitioning from the current hierarchical `categories` taxonomy
-(L0/L1) to a flat `basic_category` system. The old taxonomy is scheduled for
-deprecation around **June 2026**. When that migration completes, the crosswalk CSV
-and the `assign_overture_poi_category()` function will need to be updated to use the
-new field names and category values. Track the migration status in the Overture Maps
-changelog.
+## Memory
 
-## Memory and Performance
-
-The pipeline targets ~10 GB peak RSS on ~22M total POIs (8.7M OSM + 13M
-Overture). Phase-by-phase RSS / VmHWM is logged to stdout via `log_rss()`
-reading `/proc/self/status`. Key memory tactics:
-
-- Only columns needed for matching are loaded from parquet files
-- BallTree is built once on Overture centroids (~0.4 GB for 13M points)
-- OSM queries are chunked (500k rows per batch) with chunk match outputs
-  narrowed to int32/float32 dtypes
-- Chunk matches stream to a checkpoint parquet per chunk — no in-memory
-  `part_dfs` accumulation
-- Cross-chunk dedup runs in DuckDB with a bounded memory limit (default 4 GB)
-  via `ROW_NUMBER() OVER (PARTITION BY overture_idx ...)` over the checkpoint
-  parquet glob, instead of pandas concat + sort + drop_duplicates
-- `osm_gdf` / `overture_gdf` are dropped during chunked matching (only
-  centroids are kept for the BallTree) and reloaded with narrow merge-only
-  columns before the merge step. The post-dedup Overture spill backing that
-  reload is streamed row-group-by-row-group from the source snapshot with the
-  full match+merge column union (`spill.py`) — never from the narrow in-memory
-  match frame, which would (and once did) silently null every Overture
-  contact/address column in the output. The merge reload hard-fails on any
-  missing column or row-count misalignment instead of null-filling
-- Name scoring uses rapidfuzz (C++ backend, ~100x faster than difflib)
-- Output is Hilbert-sorted for efficient cloud-native range reads
+- Only the columns needed for matching are loaded, and the geometries are dropped before the
+  chunks are matched; only centroids stay.
+- The matches of each chunk go to a checkpoint parquet file. DuckDB then removes duplicates
+  between chunks with a memory limit.
+- The source files are read again, with the merge columns only, before the merge. The
+  Overture part comes from a file that `spill.py` streams from the source snapshot with all
+  matching *and* merge columns. Do not write it from the narrow frame in memory: that once
+  emptied every Overture contact and address column. The reload stops on a missing column or
+  a different row count.
+- Memory at each step is logged by `log_rss()`.
 
 ## Code Structure
 
-```
-src/openpois/conflation/
-    __init__.py
-    data/taxonomy_crosswalk.csv     # Category mapping between OSM and Overture
-    taxonomy.py                     # Crosswalk loading and category assignment
-    match.py                        # Spatial search, scoring, match selection
-    merge.py                        # Confidence blending and output assembly
-    spill.py                        # Row-filtered streaming spill (post-dedup Overture)
-    dedup_osm_brand.py              # Same-brand OSM dedup on the merged rows
-
-scripts/conflation/
-    conflate.py                     # Driver script (loads config, calls library)
-    README.md                       # This file
-
-tests/
-    test_taxonomy.py                # 12 tests
-    test_match.py                   # 19 tests
-    test_merge.py                   # 7 tests
-```
+| Step | Library (`src/openpois/conflation/`) | Script (`scripts/conflation/`) |
+|---|---|---|
+| Labels and radii | `taxonomy.py` | |
+| Overture duplicates | `dedup_overture.py` | `conflate.py` |
+| Matching | `match.py`, `chunking.py`, `outlines.py` | `conflate.py`, `compare_match_options.py` |
+| Merge | `merge.py`, `spill.py`, `dedup_osm_brand.py` | `conflate.py` |
+| Stable ids | `stable_ids.py` | `assign_stable_ids.py` |
+| Change detection | `ghost_osm.py`, `change_detection.py` | `build_ghosts.py`, `apply_change_detection.py` |
+| Calibration | `calibration_bayes.py`, `calibration.py`, `calibration_ht.py` | `fit_bayes_calibration.py`, `export_bayes_curves.py`, `apply_calibration.py`, `ht_review.py` |
+| Manual overrides | `manual_overrides.py` | `apply_manual_overrides.py` |
