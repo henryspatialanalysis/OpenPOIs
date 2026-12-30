@@ -40,6 +40,14 @@ OVERWRITE = True
 FILTER_KEYS = config.get("download", "osm", "filter_keys")
 PRECISION_SORT = config.get("publish", "geohash_precision_sort")
 PARTITION_COL = "primary_tag"
+# The confidence here is the turnover model's result, not the calibrated
+# probability that ``conf_mean`` holds in the conflated dataset (issue #66). Both
+# names are published for one release; then the ``conf_*`` names go.
+TURNOVER_ALIASES = {
+    "turnover_conf_mean": "conf_mean",
+    "turnover_conf_lower": "conf_lower",
+    "turnover_conf_upper": "conf_upper",
+}
 
 # -----------------------------------------------------------------------------
 # Main workflow
@@ -68,6 +76,7 @@ if __name__ == "__main__":
         sort_col = "geohash",
         overwrite = OVERWRITE,
         labels = labels,
+        alias_columns = TURNOVER_ALIASES,
     )
 
     n_partitions = sum(1 for _ in OUTPUT_DIR.iterdir() if _.is_dir())

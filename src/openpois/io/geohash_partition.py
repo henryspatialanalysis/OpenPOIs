@@ -462,6 +462,7 @@ def write_label_partitioned_from_parquet(
     overwrite: bool = True,
     chunk_rows: int = 1_000_000,
     labels = None,
+    alias_columns: dict[str, str] | None = None,
     batch_rows: int = 200_000,
 ) -> int:
     """Label-partition a parquet file **without ever loading it whole**.
@@ -483,6 +484,9 @@ def write_label_partitioned_from_parquet(
     ``labels`` supplies the partition value per row when it is *derived* rather
     than stored in the file (the OSM ``primary_tag`` case). It must be aligned
     to file order and the same length as the dataset.
+
+    ``alias_columns`` maps a new column name to an existing column whose values
+    it repeats, to publish a column under two names while consumers move over.
 
     The input is read once: a first pass splits it by label into temporary Arrow
     files under ``<output_dir>.spill``, then each label is sorted and written.
@@ -506,6 +510,13 @@ def write_label_partitioned_from_parquet(
     schema = parquet_file.schema_arrow
     n_rows = parquet_file.metadata.num_rows
     all_columns = list(schema.names)
+    alias_columns = alias_columns or {}
+    missing = [c for c in alias_columns.values() if c not in all_columns]
+    clash = [c for c in alias_columns if c in all_columns]
+    if missing or clash:
+        raise KeyError(
+            f"alias_columns: not in {input_path}: {missing}; already there: {clash}"
+        )
     derived = labels is not None
     if not derived:
         if partition_col not in all_columns:
@@ -545,6 +556,8 @@ def write_label_partitioned_from_parquet(
             with pa.ipc.open_file(str(spilled[i])) as reader:
                 group = gpd.GeoDataFrame.from_arrow(reader.read_all())
             spilled[i].unlink()
+            for new, old in alias_columns.items():
+                group.insert(group.columns.get_loc(old) + 1, new, group[old])
             # The positions travel as a COLUMN, not the index: add_geohash_column
             # resets the index when it drops empty geometries, which would
             # silently renumber them.

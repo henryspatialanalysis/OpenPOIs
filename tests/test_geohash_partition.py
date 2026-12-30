@@ -786,6 +786,25 @@ def test_every_partition_shares_the_dataset_types(tmp_path, from_parquet):
     ).fetchone()
     assert count == (10, 20)
 
+
+def test_alias_columns_repeat_a_column_under_a_new_name(tmp_path):
+    gdf = _fixture().assign(conf_mean = lambda d: np.linspace(0, 1, len(d)))
+    src = tmp_path / "in.parquet"
+    gdf.to_parquet(src, row_group_size = 97)
+    kwargs = dict(partition_col = "shared_label", geohash_precision = 6)
+    write_label_partitioned_from_parquet(
+        src, tmp_path / "out", alias_columns = {"turnover_conf_mean": "conf_mean"},
+        **kwargs,
+    )
+    table = _read_hive(tmp_path / "out")
+    assert table["turnover_conf_mean"].equals(table["conf_mean"])
+    assert not (tmp_path / "out.spill").exists()
+    with pytest.raises(KeyError, match = "alias_columns"):
+        write_label_partitioned_from_parquet(
+            src, tmp_path / "bad", alias_columns = {"x": "not_there"}, **kwargs,
+        )
+
+
 def test_small_batches_give_the_same_partitions(tmp_path):
     """The split pass must not depend on where its batches end."""
     gdf = _fixture()

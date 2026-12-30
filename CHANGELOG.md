@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+Code changes for the next release. No data has been published with them yet.
+
+- **OSM dataset: new names for the confidence columns.** `turnover_conf_mean`,
+  `turnover_conf_lower` and `turnover_conf_upper` hold the turnover-model result, which is
+  not the calibrated probability called `conf_mean` in the conflated dataset. The next
+  release has both names; the one after drops `conf_mean`, `conf_lower` and `conf_upper`
+  from `osm-parquet/`.
+
 ## 2026-12-17-v0
 
 ### Snapshot inputs

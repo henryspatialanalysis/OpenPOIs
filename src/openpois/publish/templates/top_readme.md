@@ -57,7 +57,13 @@ Overture Maps places. Key columns:
 | `geohash` | Within-partition sort key (precision 6) |
 | `geometry` | WKB point (EPSG:4326) |
 
-The `osm-parquet/` files contain the same OSM rows before conflation. This data retains the original OSM tags.
+The `osm-parquet/` files contain the same OSM rows before conflation. This data retains the original OSM tags. Its confidence columns are a different measure from the ones above:
+
+| Column in `osm-parquet/` | Meaning |
+|---|---|
+| `turnover_conf_mean` | Turnover-model probability that the OSM tags are still current, given the edit history. **Not calibrated**; do not compare it with `conf_mean` in `conflated-parquet/` |
+| `turnover_conf_lower`, `turnover_conf_upper` | 95% interval for `turnover_conf_mean` |
+| `conf_mean`, `conf_lower`, `conf_upper` | **Deprecated.** The same values under their old names. They will be removed in the next release; please move to the `turnover_*` names |
 
 ## Stable IDs
 
@@ -115,11 +121,11 @@ Three consequences worth knowing before you filter on it:
 - **The interval for POIs in both sources is too narrow.** In simulation it
   covers the true value about 75% of the time rather than 95%; the 1-D intervals
   are close to nominal. A fix is planned.
-- **`conf_mean` means something different in `osm-parquet/`.** There it is the
-  OpenStreetMap turnover-model posterior — the probability the feature is still
-  current given its edit history — and it is *not* calibrated against verified
-  ground truth. Do not compare the two columns numerically across the two
-  datasets.
+- **`osm-parquet/` holds a different measure.** Its `turnover_conf_mean` is the
+  OpenStreetMap turnover-model posterior: the probability the feature is still
+  current given its edit history. It is *not* calibrated against verified ground
+  truth, so do not compare it with `conf_mean` here. In this release it is
+  also published under the old name, `conf_mean`.
 
 `calibration_flag` records the exceptions:
 
