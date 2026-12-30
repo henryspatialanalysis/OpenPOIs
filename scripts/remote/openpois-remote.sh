@@ -20,6 +20,7 @@
 #                                              tier-1 results (+ conflated.parquet,
 #                                              + conflated_cd.parquet)
 #   openpois-remote.sh push-handoff <round>    upload data/calibration/<round>/
+#   openpois-remote.sh push-overrides          upload the manual-overrides CSV
 #   openpois-remote.sh creds put|clear         Source Coop credentials for publish
 #   openpois-remote.sh prune [--apply]         delete all but the carry-forward
 #   openpois-remote.sh exec '<command>'        one-off command in the remote env
@@ -133,6 +134,7 @@ cmd_seed() {
         "$LOCAL_DATA/./census_areas" \
         "$HOST:data/openpois/"
     cmd_push_handoff "$calibration"
+    cmd_push_overrides
 }
 
 cmd_run() {
@@ -247,6 +249,7 @@ cmd_pull() {
         "$base/conflation/$version/match_status_by_label.csv"
         "$base/conflation/$version/config.yaml"
         "$base/conflation/$version/run_summary.md"
+        "$base/conflation/$version/manual_overrides_status.csv"
         "$base/conflation/$version/id_registry.parquet"
         "$base/conflation/$version/id_changes.parquet"
         "$base/conflation/$version/id_stats.json"
@@ -279,6 +282,18 @@ cmd_push_handoff() {
     "${RSYNC[@]}" "$LOCAL_REPO/data/calibration/$round" \
         "$HOST:efs-mount/repos/OpenPOIs/data/calibration/"
     echo "pushed handoff $round"
+}
+
+# The triage lane appends rows on this machine, so push the file before every run.
+cmd_push_overrides() {
+    local version
+    version=$(local_version manual_overrides)
+    [[ -f $LOCAL_DATA/manual_overrides/$version/manual_overrides.csv ]] \
+        || die "no overrides at $LOCAL_DATA/manual_overrides/$version"
+    "${RSYNC[@]}" -R \
+        "$LOCAL_DATA/./manual_overrides/$version/manual_overrides.csv" \
+        "$HOST:data/openpois/"
+    echo "pushed manual overrides $version"
 }
 
 # Source Coop credentials: minted here (Nat runs `source-coop login` locally first),
@@ -329,6 +344,7 @@ main() {
         summary) cmd_summary "$@" ;;
         pull) cmd_pull "$@" ;;
         push-handoff) cmd_push_handoff "$@" ;;
+        push-overrides) cmd_push_overrides ;;
         creds) cmd_creds "$@" ;;
         prune) cmd_prune "$@" ;;
         exec) remote "$*" ;;

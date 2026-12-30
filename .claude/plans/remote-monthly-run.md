@@ -153,8 +153,9 @@ What next month's run reads from this month's stays on the remote root disk betw
 `config.yaml`, so run it before the October bumps; it also pushes the
 `versions.calibration` handoff. `prune --apply` after each publish removes every other
 version dir and the rebuilt or published files inside the kept conflation dir (baseline,
-CD, partitioned tree, PMTiles, match diagnostics). There is no manual-overrides CSV yet
-(the Close lane has not written one), so that stage is a logged no-op.
+CD, partitioned tree, PMTiles, match diagnostics). The manual-overrides CSV lives on the
+laptop, where the Close lane appends to it: run `openpois-remote.sh push-overrides` before
+every run (`seed` does it too). A missing file stops the run at its first step.
 
 ### 3.5 Source Coop credentials
 
@@ -267,8 +268,7 @@ mirrored locally: the published release on Source Coop is the archive.
    2026 runs on `feature/matched-index-modes` itself, here and on the remote, so the
    PR carries the new code and any mid-run fixes together.
 6. Local keeps tier-1 summaries plus `conflated.parquet`.
-7. No manual-overrides CSV exists; the stage runs as a no-op until the Close lane writes
-   one.
+7. The manual-overrides CSV is pushed from the laptop each month (`push-overrides`).
 8. Published calibration is three Bayesian monotone-spline models with the fixed-rate
    mixture label layer (1-D Overture, 1-D OSM, 2-D matched), fit on the remote; v4 is
    retired. No provisional calibration in a validation month.

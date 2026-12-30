@@ -188,3 +188,37 @@ def test_osm_type_and_id_pin_a_row(tmp_path):
     assert res.loc["u6", "calibration_flag"] == "manual_include"
     assert stats["n_excluded"] == 1 and stats["n_included"] == 1
     assert stats["n_unmatched_overrides"] == 1   # node/103 does not exist
+
+
+def test_status_names_the_unmatched_rows(tmp_path):
+    in_path, _ = _calibrated(tmp_path)
+    csv = _csv(tmp_path, [
+        ("u1", "", "exclude", "closed", "2026-12-14", "r1"),
+        ("gone", "ov_gone", "exclude", "left the data", "2026-12-14", "r2"),
+        ("old_id", "ov4", "exclude", "found by its Overture id", "2026-12-14", "r3"),
+    ])
+    stats = mo.apply_manual_overrides(
+        in_path, tmp_path / "out.parquet", mo.read_overrides(csv), verbose = False,
+    )
+    assert stats["status"]["status"].tolist() == ["applied", "unmatched", "applied"]
+
+
+def _run_stage(*args):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = (Path(__file__).resolve().parents[1]
+              / "scripts/conflation/apply_manual_overrides.py")
+    return subprocess.run(
+        [sys.executable, str(script), "--check", *args],
+        capture_output = True, text = True, check = False,
+    )
+
+
+def test_missing_csv_is_an_error_unless_allowed(tmp_path):
+    missing = str(tmp_path / "none.csv")
+    failed = _run_stage("--overrides", missing)
+    assert failed.returncode != 0 and "push-overrides" in failed.stderr
+    allowed = _run_stage("--overrides", missing, "--allow-missing")
+    assert allowed.returncode == 0 and "nothing to do" in allowed.stdout

@@ -140,6 +140,19 @@ def id_stats_table(version: str) -> pd.DataFrame | None:
     return table.reset_index(names = "count")
 
 
+def overrides_table(version: str) -> pd.DataFrame | None:
+    """Each manual override and whether it found its place, when the
+    apply_manual_overrides stage left ``manual_overrides_status.csv``."""
+    path = (
+        config.get_dir_path("conflation").parent / version
+        / "manual_overrides_status.csv"
+    )
+    if not path.exists():
+        return None
+    columns = ["status", "action", "unified_id", "reason"]
+    return pd.read_csv(path, dtype = str, keep_default_na = False)[columns]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description = __doc__.split("\n\n")[0])
     parser.add_argument(
@@ -189,6 +202,19 @@ def main() -> None:
             "",
             markdown_table(ids),
             "",
+        ]
+
+
+    overrides = overrides_table(version)
+    if overrides is None:
+        out += ["## Manual overrides", "", "**Not applied yet.**", ""]
+    else:
+        n_applied = int((overrides["status"] == "applied").sum())
+        out += [
+            "## Manual overrides", "",
+            f"{n_applied} of {len(overrides)} applied. An unmatched one names a "
+            "place that is no longer in the data, or whose ids changed.", "",
+            markdown_table(overrides), "",
         ]
 
     drift = drift_gate_table()

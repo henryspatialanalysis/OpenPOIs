@@ -69,8 +69,9 @@ def empty_overrides() -> pd.DataFrame:
 def read_overrides(path: Path | str | None) -> pd.DataFrame:
     """Read and validate ``manual_overrides.csv``.
 
-    A missing path (or ``None``) yields an empty frame so the stage is a
-    no-op; the caller logs that. Malformed rows raise ``ValueError`` with
+    A missing path (or ``None``) yields an empty frame. The driver script
+    decides whether that is an error; by default it is. Malformed rows raise
+    ``ValueError`` with
     the offending 1-based data row numbers, since a silent skip would
     hide a triage entry that was meant to take effect.
     """
@@ -124,6 +125,15 @@ def read_overrides(path: Path | str | None) -> pd.DataFrame:
             f"osm_type + osm_id; bad rows (1-based, excluding header): {rows}"
         )
     return df
+
+
+def override_status(overrides: pd.DataFrame, unmatched: pd.DataFrame) -> pd.DataFrame:
+    """The override rows with a ``status``: ``applied``, or ``unmatched`` when no
+    conflated row carries any of the row's ids."""
+    out = overrides.copy()
+    out.insert(0, "status", "applied")
+    out.loc[out.index.isin(unmatched.index), "status"] = "unmatched"
+    return out
 
 
 def _osm_key(osm_type, osm_id) -> str:
@@ -373,6 +383,7 @@ def apply_manual_overrides(
         )
     ]
     stats["n_unmatched_overrides"] = int(len(unmatched))
+    stats["status"] = override_status(overrides, unmatched)
     stats["hit_unified_ids"] = sorted(stats["hit_unified_ids"])
     stats["hit_overture_ids"] = sorted(stats["hit_overture_ids"])
     stats["hit_osm_keys"] = sorted(stats["hit_osm_keys"])

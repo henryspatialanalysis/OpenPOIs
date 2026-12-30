@@ -500,7 +500,7 @@ directories:
   # Manual confidence overrides (columns: unified_id, overture_id, osm_type,
   # osm_id, action, reason, date, report_id). Read by scripts/conflation/
   # apply_manual_overrides.py, the last stage of `make conflate`. A
-  # missing file is a no-op.
+  # missing file is an error.
   manual_overrides:
     versioned: true
     path: ~/data/openpois/manual_overrides
@@ -718,7 +718,7 @@ conflation:
     enabled: true
     # Explicit CSV path. null resolves the versioned default,
     # directories.manual_overrides/<versions.manual_overrides>/
-    # manual_overrides.csv. A missing file is a no-op (logged).
+    # manual_overrides.csv. A missing file is an error.
     path: null
   # Release-stable unified_id (scripts/conflation/assign_stable_ids.py, run
   # inside `make conflate_baseline`; see openpois.conflation.stable_ids). Ids

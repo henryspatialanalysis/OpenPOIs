@@ -16,8 +16,9 @@ Config keys used:
   - conflation.manual_overrides.enabled / .path    (.path overrides the
     versioned default when set)
 
-A missing CSV is a no-op: the stage logs one line and leaves the canonical
-file untouched.
+A missing CSV is an error, unless ``--allow-missing`` is given. The result of each
+override (applied or unmatched) goes to ``manual_overrides_status.csv`` beside the
+output, which ``run_summary.py`` shows.
 
 Usage:
     python scripts/conflation/apply_manual_overrides.py [--test]
@@ -75,6 +76,15 @@ def main() -> None:
         "--test", action = "store_true",
         help = "Read/write the *_test.parquet variants.",
     )
+    parser.add_argument(
+        "--allow-missing", action = "store_true",
+        help = "Go on without overrides when the CSV is missing (default: fail).",
+    )
+    parser.add_argument(
+        "--check", action = "store_true",
+        help = ("Only check that the CSV exists and is valid. `make conflate` does "
+                "this first, before the hours-long stages."),
+    )
     args = parser.parse_args()
     started = time.time()
 
@@ -83,6 +93,27 @@ def main() -> None:
     mo_cfg = mo_cfg or {}
     if not bool(mo_cfg.get("enabled", True)):
         print("conflation.manual_overrides.enabled is false; nothing to do.")
+        return
+
+    overrides_path = resolve_overrides_path(config, args.overrides)
+    if not overrides_path.exists():
+        message = f"No manual overrides file at {overrides_path}"
+        if not args.allow_missing:
+            raise SystemExit(
+                f"{message}. On the pipeline host, send it from the laptop with "
+                "`openpois-remote.sh push-overrides`. Pass --allow-missing "
+                "(make: ALLOW_MISSING_OVERRIDES=1) to go on without overrides."
+            )
+        print(f"{message}; nothing to do.")
+        return
+    overrides = manual_overrides.read_overrides(overrides_path)
+    print(f"Overrides: {overrides_path}")
+    print(f"  {len(overrides):,} override row(s): "
+          + ", ".join(
+              f"{n} {a}" for a, n in
+              overrides["action"].value_counts().sort_index().items()
+          ))
+    if args.check:
         return
 
     conflated_base = config.get_file_path("conflation", "conflated")
@@ -95,27 +126,18 @@ def main() -> None:
     if not input_path.exists():
         raise SystemExit(f"Input parquet not found: {input_path}")
 
-    overrides_path = resolve_overrides_path(config, args.overrides)
-    print(f"Overrides: {overrides_path}")
     print(f"Input:     {input_path}")
     print(f"Output:    {output_path}"
           + (" (in place)" if output_path == input_path else ""))
-    if not overrides_path.exists():
-        print(
-            f"No manual overrides file at {overrides_path}; nothing to do "
-            f"({input_path.name} left as calibrated)."
-        )
-        return
-
-    overrides = manual_overrides.read_overrides(overrides_path)
-    print(f"  {len(overrides):,} override row(s): "
-          + ", ".join(
-              f"{n} {a}" for a, n in
-              overrides["action"].value_counts().sort_index().items()
-          ))
     stats = manual_overrides.apply_manual_overrides(
         input_path, output_path, overrides,
     )
+    # One line per override for run_summary.md.
+    status_path = output_path.with_name(
+        f"manual_overrides_status{'_test' if args.test else ''}.csv"
+    )
+    stats["status"].to_csv(status_path, index = False)
+    print(f"  Wrote {status_path}")
     print(f"Done in {time.time() - started:.1f}s "
           f"({stats['n_excluded']:,} excluded, {stats['n_included']:,} "
           f"included, {stats['n_unmatched_overrides']:,} unmatched)")

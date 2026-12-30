@@ -13,6 +13,8 @@ Code changes for the next release. No data has been published with them yet.
   under Other Amenity. Containers stay out.
 - **The snapshot keeps each Overture record's providers and last update.**
 - **Version details in the README are recorded by the pipeline**, not typed by hand.
+- **Manual overrides:** a missing file stops the run, and the run summary lists each
+  override.
 
 ## 2026-12-17-v0
 

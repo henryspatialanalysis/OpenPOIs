@@ -107,7 +107,7 @@ TEST_FLAG := $(if $(TEST),--test,)
 LOG_DIR := $(HOME)/data/openpois/logs
 LOG_TS := $(shell date +%Y%m%d_%H%M%S)
 
-.PHONY: download_history check_history rate conflate conflate_to_cd build_ghosts \
+.PHONY: check_manual_overrides download_history check_history rate conflate conflate_to_cd build_ghosts \
 	conflate_baseline apply_cd fit_calibration export_calibration apply_calibration \
 	calibrate reuse_calibration conflate_reuse apply_manual_overrides
 
@@ -219,11 +219,18 @@ reuse_calibration:
 
 # Manual exclude/include pins from the Close triage CSV. Must run AFTER
 # calibrate: it rewrites conflated.parquet in place and a forced conf_mean
-# of 0 / 1 must not be re-scaled by the curves. A missing CSV is a no-op.
+# of 0 / 1 must not be re-scaled by the curves. A missing CSV is an error, unless
+# ALLOW_MISSING_OVERRIDES=1. check_manual_overrides runs first in the full targets,
+# so a missing or broken file stops them before the hours-long stages.
+MISSING_OVERRIDES_FLAG := $(if $(ALLOW_MISSING_OVERRIDES),--allow-missing,)
+check_manual_overrides:
+	@$(PYTHON) -u scripts/conflation/apply_manual_overrides.py --check \
+		$(MISSING_OVERRIDES_FLAG)
+
 apply_manual_overrides:
 	@mkdir -p $(LOG_DIR)
 	@$(PYTHON) -u scripts/conflation/apply_manual_overrides.py \
-		$(TEST_FLAG) \
+		$(TEST_FLAG) $(MISSING_OVERRIDES_FLAG) \
 		2>&1 | tee $(LOG_DIR)/apply_manual_overrides_$(LOG_TS).log
 
 # Steps 1-3 only: stop at conflated_cd.parquet, the frame a validation round
@@ -238,6 +245,7 @@ conflate_to_cd: build_ghosts conflate_baseline apply_cd
 # breach or a bad PRIOR stops the run before the hours-long conflation. The steps are
 # separate sub-makes so their order holds under -j.
 conflate_reuse:
+	@$(MAKE) check_manual_overrides
 	@$(MAKE) reuse_calibration PRIOR=$(PRIOR) OVERWRITE=$(OVERWRITE)
 	@$(MAKE) conflate_to_cd
 	@$(MAKE) apply_calibration
@@ -249,7 +257,7 @@ conflate_reuse:
 	@$(PYTHON) -u scripts/conflation/summarize.py \
 		2>&1 | tee $(LOG_DIR)/summarize_$(LOG_TS).log
 
-conflate: build_ghosts conflate_baseline apply_cd calibrate apply_manual_overrides
+conflate: check_manual_overrides build_ghosts conflate_baseline apply_cd calibrate apply_manual_overrides
 	@echo
 	@echo "Conflation pipeline complete."
 	@echo "  Canonical output: ~/data/openpois/conflation/<version>/conflated.parquet"

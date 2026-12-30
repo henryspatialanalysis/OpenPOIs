@@ -285,7 +285,7 @@ Under `conflation.change_detection` in [config.yaml](../config.yaml):
 | `suppress_if_current_survivor.name_similarity_threshold` | `70` | R1 token_set_ratio gate (normalised names). |
 | `suppress_if_current_survivor.use_full_snapshot` | `true` | R1 candidates come from the full filtered `osm_snapshot.parquet` (nodes + ways + relations); `false` uses the rated snapshot only. |
 | `suppress_if_current_survivor.measure_to_outline` | `true` | R1 measures a named polygon's distance to its outline, not only its centroid (since 2026-12-17); `false` restores the centroid-only rule. |
-| `conflation.manual_overrides.enabled` / `.path` | `true` / `null` | Stage 5. `null` resolves the versioned `directories.manual_overrides` CSV; a missing file is a no-op. |
+| `conflation.manual_overrides.enabled` / `.path` | `true` / `null` | Stage 5. `null` resolves the versioned `directories.manual_overrides` CSV; a missing file is an error unless `--allow-missing` is given. |
 
 ## Validation
 
