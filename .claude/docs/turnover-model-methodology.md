@@ -48,7 +48,7 @@ P(y_k = 1 | λ, Δ_k) = 1 - exp(-λ·Δ_k)
 ```
 Multiplying across intervals within an individual recovers the full likelihood in §1.1 exactly. Right censoring requires **no special indicator** — an individual with all `y=0` simply contributes `exp(-λ·Σ Δ_k) = exp(-λ·(t_{i,n_i} - t_{i,0}))`, which is the correct right-censored term.
 
-**Consequence for the data format**: one row per `(individual, interval)` pair, carrying `(duration Δ, change_indicator y)`, is the natural representation and gives the correct likelihood for homogeneous Poisson with a *shared* λ. This is exactly what [src/openpois/osm/format_observations.py](src/openpois/osm/format_observations.py) builds and what the likelihood at [models/model_fitter.py:80-86](models/model_fitter.py#L80-L86) consumes.
+**Consequence for the data format**: one row per `(individual, interval)` pair, carrying `(duration Δ, change_indicator y)`, is the natural representation and gives the correct likelihood for homogeneous Poisson with a *shared* λ. This is exactly what [src/openpois/osm/format_observations.py](../../src/openpois/osm/format_observations.py) builds and what the likelihood at [models/model_fitter.py:80-86](../../src/openpois/models/model_fitter.py#L80-L86) consumes.
 
 ### 1.3 Total log-likelihood
 
@@ -74,12 +74,12 @@ This is the classical exponential/Poisson MLE and is also the limit of the exact
 
 Priors — two defensible choices:
 
-1. **Log-normal** on λ (i.e. `log λ ~ N(m, s)`). Heavier-tailed, plays well with hierarchical extensions (you can add a random-effect term directly on the log scale). This is the openpois convention (`log_lambda ~ N(0, 3)` in [ConstantModel](src/openpois/models/osm_models.py#L131-L171)). Recommended when you expect to extend to covariates / frailties.
+1. **Log-normal** on λ (i.e. `log λ ~ N(m, s)`). Heavier-tailed, plays well with hierarchical extensions (you can add a random-effect term directly on the log scale). This is the openpois convention (`log_lambda ~ N(0, 3)` in [ConstantModel](../../src/openpois/models/osm_models.py#L131-L171)). Recommended when you expect to extend to covariates / frailties.
 2. **Gamma(α, β)** on λ. Conjugate in the uncensored-exponential case; not strictly conjugate under interval censoring, but a weakly-informative `Gamma(0.5, 0.5)` or `Gamma(1, small)` is common in the survival literature (Ding, Sun & Peace 2012, ch. on Bayesian methods).
 
 Posterior: `p(λ | y, Δ) ∝ p(λ) · Π_j P(y_j | λ, Δ_j)`. No closed form under interval censoring. Inference options:
 
-- **NUTS / HMC** — the openpois approach via BlackJAX in [models/jax_core.py](src/openpois/models/jax_core.py). Robust, self-tunes. Preferred.
+- **NUTS / HMC** — the openpois approach via BlackJAX in [models/jax_core.py](../../src/openpois/models/jax_core.py). Robust, self-tunes. Preferred.
 - **Data augmentation Gibbs** — impute the latent change time `T_i` from its truncated-exponential conditional; given `T_i` the exponential likelihood is conjugate with `Gamma` and the full conditional for λ is closed-form. Useful for pedagogy and for very large datasets where the Gibbs step is cheap.
 - **Laplace / variational** — faster, but tails of the λ posterior are under-covered with small N or rare events.
 
@@ -118,15 +118,15 @@ Derivation for the first interval uses `S_ZIE(Δ_1) = (1-δ)·exp(-λ·Δ_1)` fo
 
 **Identifiability.** `δ` is identified by the **excess** first-interval change rate beyond what `exp(-λ·Δ_1)` predicts. Good identification requires (a) variability in first-interval durations `Δ_1` across individuals, and (b) a reasonable number of first-interval observations. If *every* first interval is the same length, `δ` and `λ` are weakly confounded and the posterior will rely on the prior.
 
-**Implementation sketch (extends [model_fitter.py](src/openpois/models/model_fitter.py#L27-L91))**
-- Add a column `is_first_interval` (bool) to the per-row observation DataFrame in [format_observations.py](src/openpois/osm/format_observations.py) — flagged as the earliest interval per individual (`groupby(id).transform('idxmin')` on `last_tag_timestamp`).
-- Add `logit_delta` as a scalar parameter in [osm_models.py](src/openpois/models/osm_models.py) next to `log_lambda`.
+**Implementation sketch (extends [model_fitter.py](../../src/openpois/models/model_fitter.py#L27-L91))**
+- Add a column `is_first_interval` (bool) to the per-row observation DataFrame in [format_observations.py](../../src/openpois/osm/format_observations.py) — flagged as the earliest interval per individual (`groupby(id).transform('idxmin')` on `last_tag_timestamp`).
+- Add `logit_delta` as a scalar parameter in [osm_models.py](../../src/openpois/models/osm_models.py) next to `log_lambda`.
 - Split the log-likelihood sum into two masks (first vs. non-first) and apply the table above. The sufficient-statistics reduction still works on the non-first block; the first-interval block is `O(N_individuals)` which is tiny.
 - Apply this at Level 0 **and** carry it through every higher-level model — `δ` is orthogonal to hierarchy / covariates on `λ`, so it can be bolted on to any of Levels 1-4.
 
 **Verification for the δ parameter.** Simulate data with `λ_true = 0.05/yr` and `δ_true ∈ {0, 0.01, 0.05, 0.15}`, varying first-interval durations. Confirm posterior recovery and check that when `δ_true = 0` the posterior on `logit(δ)` concentrates toward `-∞` (or, equivalently, that the 95% posterior upper credible limit on `δ` is small).
 
-**δ must propagate to predictions (important).** The existing `ModelFitter.predict()` at [model_fitter.py:334-375](src/openpois/models/model_fitter.py#L334-L375) computes `P(change by t) = 1 - exp(-λ·t)`. Under the ZIE model this must be replaced by `F_ZIE(t)` — but *which* form depends on what is being predicted:
+**δ must propagate to predictions (important).** The existing `ModelFitter.predict()` at [model_fitter.py:334-375](../../src/openpois/models/model_fitter.py#L334-L375) computes `P(change by t) = 1 - exp(-λ·t)`. Under the ZIE model this must be replaced by `F_ZIE(t)` — but *which* form depends on what is being predicted:
 
 | Prediction regime | Correct formula | When to use |
 |---|---|---|
@@ -135,7 +135,7 @@ Derivation for the first interval uses `S_ZIE(Δ_1) = (1-δ)·exp(-λ·Δ_1)` fo
 
 The second row follows from Bayes: `P(δ-component \| y_{first} = 0) = 0`, so conditional predictions recover the pure exponential form. The first row is the *unconditional* (marginal) prediction for a new individual drawn from the ZIE population.
 
-**Concretely for openpois**: the existing predictions table (per-type `P(change in 1yr)`, `P(change in 5yr)`, etc. at [scripts/models/osm_turnover.py:164-198](scripts/models/osm_turnover.py#L164-L198)) should expose *both* formulas — a column like `p_change_{τ}_fresh` (row-1 formula) and `p_change_{τ}_conditional` (row-2 formula) — because downstream users may want either depending on context. The frontend "how likely is this POI to change" indicator likely wants the conditional form (these are existing POIs with a history of not-changing), while a system-wide forecast of how many POIs will turn over wants the fresh form.
+**Concretely for openpois**: the existing predictions table (per-type `P(change in 1yr)`, `P(change in 5yr)`, etc. at [scripts/models/osm_turnover.py:164-198](../../scripts/models/osm_turnover.py#L164-L198)) should expose *both* formulas — a column like `p_change_{τ}_fresh` (row-1 formula) and `p_change_{τ}_conditional` (row-2 formula) — because downstream users may want either depending on context. The frontend "how likely is this POI to change" indicator likely wants the conditional form (these are existing POIs with a history of not-changing), while a system-wide forecast of how many POIs will turn over wants the fresh form.
 
 Posterior-predictive implementation: both quantities are per-draw functions of `(λ, δ)`, so for each posterior draw `(λ^(s), δ^(s))`, compute both values and report the draws' mean / credible intervals as usual.
 
@@ -161,16 +161,16 @@ Two items worth flagging that are *not* in scope for Level 0 but are good to not
 ## 2. Incremental extensions (in recommended order of complication)
 
 ### Level 0 — single constant λ (+ optional δ)
-Status in openpois: implemented as [`ConstantModel`](src/openpois/models/osm_models.py#L131-L171). Prior: `log_lambda ~ N(0, 3)`. Inference: BlackJAX NUTS. **The core λ fit is done.**
+Status in openpois: implemented as [`ConstantModel`](../../src/openpois/models/osm_models.py#L131-L171). Prior: `log_lambda ~ N(0, 3)`. Inference: BlackJAX NUTS. **The core λ fit is done.**
 
-**New work at Level 0**: add the `δ` extension from §1.7. Concretely, (a) mark the first interval per individual in [format_observations.py](src/openpois/osm/format_observations.py), (b) add `logit_delta` with prior `N(-3, 1)` to [osm_models.py](src/openpois/models/osm_models.py), and (c) split the log-likelihood in [model_fitter.py](src/openpois/models/model_fitter.py#L27-L91) into first-interval and subsequent-interval branches per the table in §1.7. `δ` should be carried through all higher levels since it is orthogonal to hierarchical structure on `λ`.
+**New work at Level 0**: add the `δ` extension from §1.7. Concretely, (a) mark the first interval per individual in [format_observations.py](../../src/openpois/osm/format_observations.py), (b) add `logit_delta` with prior `N(-3, 1)` to [osm_models.py](../../src/openpois/models/osm_models.py), and (c) split the log-likelihood in [model_fitter.py](../../src/openpois/models/model_fitter.py#L27-L91) into first-interval and subsequent-interval branches per the table in §1.7. `δ` should be carried through all higher levels since it is orthogonal to hierarchical structure on `λ`.
 
 ### Level 1 — group-wise random effects
 ```
 log λ_g = log λ_0 + ε_g,   ε_g ~ N(0, σ²)
 log σ   ~ N(loc, scale)    (hyperprior)
 ```
-Partial pooling: rarely-observed groups shrink toward the pooled rate. Status in openpois: implemented as [`RandomByTypeModel`](src/openpois/models/osm_models.py#L177-L414), with both centered and non-centered reparameterizations. This is the canonical *Bayesian hierarchical* form of the model.
+Partial pooling: rarely-observed groups shrink toward the pooled rate. Status in openpois: implemented as [`RandomByTypeModel`](../../src/openpois/models/osm_models.py#L177-L414), with both centered and non-centered reparameterizations. This is the canonical *Bayesian hierarchical* form of the model.
 
 Extensions:
 - **Multiple additive random effects + a nested interaction + geographic fixed effects — implemented (§7).** `RandomEffectsModel` generalizes `RandomByTypeModel` to a composable sum of amenity, MSA, amenity×MSA (nested, tight prior), and suburban/rural terms on `log λ`. See §7.2.
@@ -217,20 +217,20 @@ Captures unobserved individual heterogeneity beyond covariates. **Critical cavea
 
 | Theoretical concept | Equation | File | Function / lines | Status |
 |---|---|---|---|---|
-| Per-individual data format (one row per inter-observation interval) | `(Δ_j, y_j)` rows | [src/openpois/osm/format_observations.py](src/openpois/osm/format_observations.py) | `_advance_scan_state` (lines 46-135); `format_observations` (lines 232-241) emit one row per tag-state transition | **Done**. Builds `(id, version, obs_timestamp, last_tag_timestamp, tag_value, last_tag_value, changed, …keep_keys)` |
-| Derived duration `Δ_j` | `Δ_j = t_{obs} - t_{last_tag}` | [src/openpois/models/setup.py](src/openpois/models/setup.py) | `prepare_data_for_model` (lines 8-75) adds `tag_years` column; filters `tag_years ≤ 1e-6` | **Done** |
-| Log-likelihood kernel, dense per-row | `y_j·log(1-exp(-λΔ)) + (1-y_j)·(-λΔ)` | [src/openpois/models/model_fitter.py](src/openpois/models/model_fitter.py#L80-L86) | `make_log_density` body, lines 80-86. Uses `log(-expm1(-rate))` for numerical stability | **Done** |
-| Log-likelihood kernel, sufficient-statistics form | `-Σ_g λ_g · Σ_{j∈g, y=0} Δ_j  +  Σ_{y=1} log(1 - exp(-λ_{g(j)}Δ_j))` | [src/openpois/models/osm_models.py](src/openpois/models/osm_models.py#L359-L372) | `RandomByTypeModel._sufficient_stats_log_lik` | **Done**. `O(K + N_changed)` instead of `O(N)` |
-| Level 0 prior on `log λ` | `log λ ~ N(0, 3)` | [src/openpois/models/osm_models.py](src/openpois/models/osm_models.py#L131-L171) | `ConstantModel.param_likelihood` | **Done** |
-| Level 1 hierarchical prior (non-centered) | `log λ_g = log λ_0 + exp(log_σ)·ε_raw_g;  ε_raw_g ~ N(0, 1)` | [src/openpois/models/osm_models.py](src/openpois/models/osm_models.py#L350-L390) | `RandomByTypeModel._param_likelihood_non_centered` | **Done** |
-| Bayesian posterior sampling (NUTS) | `p(params \| data) ∝ p(params) · L(params; data)` | [src/openpois/models/jax_core.py](src/openpois/models/jax_core.py#L104-L283) | `nuts_sample_multichain`, BlackJAX window adaptation | **Done**. Multi-chain via `vmap` |
-| Prediction `P(change by τ)` | `1 - exp(-λ·τ)` | [src/openpois/models/model_fitter.py](src/openpois/models/model_fitter.py#L334-L375) | `ModelFitter.predict` | **Done but needs δ update** — see §4.3 |
+| Per-individual data format (one row per inter-observation interval) | `(Δ_j, y_j)` rows | [src/openpois/osm/format_observations.py](../../src/openpois/osm/format_observations.py) | `_advance_scan_state` (lines 46-135); `format_observations` (lines 232-241) emit one row per tag-state transition | **Done**. Builds `(id, version, obs_timestamp, last_tag_timestamp, tag_value, last_tag_value, changed, …keep_keys)` |
+| Derived duration `Δ_j` | `Δ_j = t_{obs} - t_{last_tag}` | [src/openpois/models/setup.py](../../src/openpois/models/setup.py) | `prepare_data_for_model` (lines 8-75) adds `tag_years` column; filters `tag_years ≤ 1e-6` | **Done** |
+| Log-likelihood kernel, dense per-row | `y_j·log(1-exp(-λΔ)) + (1-y_j)·(-λΔ)` | [src/openpois/models/model_fitter.py](../../src/openpois/models/model_fitter.py#L80-L86) | `make_log_density` body, lines 80-86. Uses `log(-expm1(-rate))` for numerical stability | **Done** |
+| Log-likelihood kernel, sufficient-statistics form | `-Σ_g λ_g · Σ_{j∈g, y=0} Δ_j  +  Σ_{y=1} log(1 - exp(-λ_{g(j)}Δ_j))` | [src/openpois/models/osm_models.py](../../src/openpois/models/osm_models.py#L359-L372) | `RandomByTypeModel._sufficient_stats_log_lik` | **Done**. `O(K + N_changed)` instead of `O(N)` |
+| Level 0 prior on `log λ` | `log λ ~ N(0, 3)` | [src/openpois/models/osm_models.py](../../src/openpois/models/osm_models.py#L131-L171) | `ConstantModel.param_likelihood` | **Done** |
+| Level 1 hierarchical prior (non-centered) | `log λ_g = log λ_0 + exp(log_σ)·ε_raw_g;  ε_raw_g ~ N(0, 1)` | [src/openpois/models/osm_models.py](../../src/openpois/models/osm_models.py#L350-L390) | `RandomByTypeModel._param_likelihood_non_centered` | **Done** |
+| Bayesian posterior sampling (NUTS) | `p(params \| data) ∝ p(params) · L(params; data)` | [src/openpois/models/jax_core.py](../../src/openpois/models/jax_core.py#L104-L283) | `nuts_sample_multichain`, BlackJAX window adaptation | **Done**. Multi-chain via `vmap` |
+| Prediction `P(change by τ)` | `1 - exp(-λ·τ)` | [src/openpois/models/model_fitter.py](../../src/openpois/models/model_fitter.py#L334-L375) | `ModelFitter.predict` | **Done but needs δ update** — see §4.3 |
 | Right-censored observation handling | `exp(-λΣΔ)` via product of per-row `y=0` terms | *implicit* | No explicit censoring flag; the row decomposition carries it for free | **Done** (implicit, by construction) |
 | Interval-censored observation handling | `exp(-λ(t_L - t_0)) · [1 - exp(-λ·Δ)]` via product of earlier `y=0` rows × final `y=1` row | *implicit* | Same mechanism | **Done** (implicit, by construction) |
 | Zero-inflated mixture `δ` (§1.7) | `L_first = (1-δ)^{1-y}·(1-(1-δ)e^{-λΔ})^y · e^{-λΔ(1-y)}` | — | *Not in the code yet* — see §4.2 for the implementation plan | **To build** |
 | Level 2: covariates `log λ = β_0 + x^T β` | — | — | Not implemented; needs a new `CovariateModel` class in `osm_models.py` | **To build** |
 | Level 3: individual frailty | — | — | Could be expressed via `RandomByTypeModel` using `id` as the group key, but only works if `id` matches the per-POI-name-iteration "individual" | **To investigate** |
-| Level 4: piecewise-constant baseline λ(t) | `H = λ_1·(crossing−t1) + λ_2·(t2−crossing)`, `crossing = clip(t_B, t1, t2)` | [src/openpois/models/osm_models.py](src/openpois/models/osm_models.py) | `_breakpoint_integrated_hazard`, `ConstantBreakpointModel` — closed-form integral on the tag-age clock (no row splitting); see §8 + [docs/time-varying-models.md](time-varying-models.md) | **Done (constant); parked** — nationwide breakpoint not identified |
+| Level 4: piecewise-constant baseline λ(t) | `H = λ_1·(crossing−t1) + λ_2·(t2−crossing)`, `crossing = clip(t_B, t1, t2)` | [src/openpois/models/osm_models.py](../../src/openpois/models/osm_models.py) | `_breakpoint_integrated_hazard`, `ConstantBreakpointModel` — closed-form integral on the tag-age clock (no row splitting); see §8 + [docs/time-varying-models.md](time-varying-models.md) | **Done (constant); parked** — nationwide breakpoint not identified |
 
 ### 4.2 Implementation plan for the ZIE δ extension (§1.7) at Level 0
 
@@ -238,7 +238,7 @@ Target change: add `δ` as a model parameter so `ConstantModel` becomes `Constan
 
 **Step A — Flag the first interval per individual in the observation DataFrame.**
 
-[src/openpois/osm/format_observations.py](src/openpois/osm/format_observations.py) currently emits one row per tag-state transition. Looking at `_advance_scan_state` (lines 46-135), each row carries `last_tag_timestamp`, which marks the start of the stable-name window. An "individual" in the statistical sense is a `(POI id, name-iteration)` — so "first interval of an individual" = the first emitted row after a given `last_tag_timestamp` value. Add:
+[src/openpois/osm/format_observations.py](../../src/openpois/osm/format_observations.py) currently emits one row per tag-state transition. Looking at `_advance_scan_state` (lines 46-135), each row carries `last_tag_timestamp`, which marks the start of the stable-name window. An "individual" in the statistical sense is a `(POI id, name-iteration)` — so "first interval of an individual" = the first emitted row after a given `last_tag_timestamp` value. Add:
 
 ```python
 # After building the observations list, before returning:
@@ -250,7 +250,7 @@ df['is_first_interval'] = (
 
 Test: `is_first_interval.sum()` should equal the number of unique `(id, last_tag_timestamp)` pairs.
 
-**Step B — Add `logit_delta` as a model parameter in [osm_models.py](src/openpois/models/osm_models.py).**
+**Step B — Add `logit_delta` as a model parameter in [osm_models.py](../../src/openpois/models/osm_models.py).**
 
 In `ConstantModel.build_model` (lines 131-171), extend `starting_params`:
 ```python
@@ -270,7 +270,7 @@ In `ModelFactory.build_model` (called via `__init__`), populate `self.data['is_f
 
 **Step D — Modify the log-likelihood to apply the `(1-δ)` factor on first-interval rows.**
 
-The cleanest path is to use the `log_likelihood_fun` hook already present at [model_fitter.py:77-78](src/openpois/models/model_fitter.py#L77-L78) rather than modifying the dense fallback. In `ConstantModel.build_model`:
+The cleanest path is to use the `log_likelihood_fun` hook already present at [model_fitter.py:77-78](../../src/openpois/models/model_fitter.py#L77-L78) rather than modifying the dense fallback. In `ConstantModel.build_model`:
 
 ```python
 def log_likelihood_fun(params, data, target):
@@ -299,15 +299,15 @@ def log_likelihood_fun(params, data, target):
 self.log_likelihood_fun = log_likelihood_fun
 ```
 
-(The `ModelFitter` constructor already accepts `log_likelihood_fun` — see [model_fitter.py:116](src/openpois/models/model_fitter.py#L116) — and passes it into `make_log_density`.)
+(The `ModelFitter` constructor already accepts `log_likelihood_fun` — see [model_fitter.py:116](../../src/openpois/models/model_fitter.py#L116) — and passes it into `make_log_density`.)
 
 **Step E — Propagate δ into predictions.**
 
-[ModelFitter.predict](src/openpois/models/model_fitter.py#L334-L375) currently returns `1 - exp(-λ·τ)`. Change the signature to accept `(..., prediction_mode: "fresh" | "conditional" = "conditional")` and emit:
+[ModelFitter.predict](../../src/openpois/models/model_fitter.py#L334-L375) currently returns `1 - exp(-λ·τ)`. Change the signature to accept `(..., prediction_mode: "fresh" | "conditional" = "conditional")` and emit:
 - `fresh`: `1 - (1 - sigmoid(logit_delta)) · exp(-λ·τ) = 1 - sigmoid(-logit_delta)·exp(-λ·τ)`
 - `conditional`: `1 - exp(-λ·τ)` (unchanged; δ is ruled out by the conditioning)
 
-Also expose both in the exports at [scripts/models/osm_turnover.py:164-198](scripts/models/osm_turnover.py#L164-L198) — new columns `p_change_{τ}yr_fresh` and `p_change_{τ}yr_conditional` (the latter replacing the current `p_change_{τ}yr`).
+Also expose both in the exports at [scripts/models/osm_turnover.py:164-198](../../scripts/models/osm_turnover.py#L164-L198) — new columns `p_change_{τ}yr_fresh` and `p_change_{τ}yr_conditional` (the latter replacing the current `p_change_{τ}yr`).
 
 **Step F — Add a starting-value diagnostic.**
 
@@ -323,20 +323,20 @@ The ZIE δ extension is fully additive. It only touches the first-interval branc
 
 - The sufficient-statistics reduction still applies on *non-first* rows (`is_first = False`).
 - First-interval rows need the full dense branch (can't be collapsed to group-level sums because the first-interval structure is per-individual, not per-group). This adds `O(N_individuals)` to the likelihood cost — negligible compared to `O(N)` total rows.
-- Concretely: `_sufficient_stats_log_lik` at [osm_models.py:359-372](src/openpois/models/osm_models.py#L359-L372) should gain a `first_interval_mask` branch that computes the ZIE terms on those rows and adds them to the sufficient-statistics result from non-first rows.
+- Concretely: `_sufficient_stats_log_lik` at [osm_models.py:359-372](../../src/openpois/models/osm_models.py#L359-L372) should gain a `first_interval_mask` branch that computes the ZIE terms on those rows and adds them to the sufficient-statistics result from non-first rows.
 
 ### 4.4 Pipeline-level file map
 
 | File | Role in the pipeline |
 |---|---|
-| [src/openpois/osm/format_observations.py](src/openpois/osm/format_observations.py) | Builds the row-per-interval observation table from OSM full-history PBFs. The shape required by §1.2. **§4.2 Step A** modifies this. |
-| [src/openpois/models/setup.py](src/openpois/models/setup.py) | `prepare_data_for_model` derives `tag_years` and filters. |
-| [src/openpois/models/osm_models.py](src/openpois/models/osm_models.py) | `ConstantModel` (Level 0), `RandomByTypeModel` (Level 1), model registry. **§4.2 Steps B, C, D** modify this file. |
-| [src/openpois/models/model_fitter.py](src/openpois/models/model_fitter.py) | Wraps models into a BlackJAX-ready log-density and runs NUTS; exports predictions. **§4.2 Step E** modifies `predict()`. |
-| [src/openpois/models/jax_core.py](src/openpois/models/jax_core.py) | BlackJAX NUTS with window adaptation; multi-chain `vmap`. No changes needed. |
-| [src/openpois/models/diagnostics.py](src/openpois/models/diagnostics.py) | R-hat, bulk-ESS, InferenceData conversion. Will include `logit_delta` automatically once added to `starting_params`. |
-| [scripts/models/osm_turnover.py](scripts/models/osm_turnover.py) | End-to-end wrapper (config → data → fit → exports). **§4.2 Step E** extends the predictions table. |
-| [config.yaml](config.yaml) | No change needed at Level 0 + δ; `model.type: constant` continues to work. (For Level 2+ work a `covariates:` block would be added.) |
+| [src/openpois/osm/format_observations.py](../../src/openpois/osm/format_observations.py) | Builds the row-per-interval observation table from OSM full-history PBFs. The shape required by §1.2. **§4.2 Step A** modifies this. |
+| [src/openpois/models/setup.py](../../src/openpois/models/setup.py) | `prepare_data_for_model` derives `tag_years` and filters. |
+| [src/openpois/models/osm_models.py](../../src/openpois/models/osm_models.py) | `ConstantModel` (Level 0), `RandomByTypeModel` (Level 1), model registry. **§4.2 Steps B, C, D** modify this file. |
+| [src/openpois/models/model_fitter.py](../../src/openpois/models/model_fitter.py) | Wraps models into a BlackJAX-ready log-density and runs NUTS; exports predictions. **§4.2 Step E** modifies `predict()`. |
+| [src/openpois/models/jax_core.py](../../src/openpois/models/jax_core.py) | BlackJAX NUTS with window adaptation; multi-chain `vmap`. No changes needed. |
+| [src/openpois/models/diagnostics.py](../../src/openpois/models/diagnostics.py) | R-hat, bulk-ESS, InferenceData conversion. Will include `logit_delta` automatically once added to `starting_params`. |
+| [scripts/models/osm_turnover.py](../../scripts/models/osm_turnover.py) | End-to-end wrapper (config → data → fit → exports). **§4.2 Step E** extends the predictions table. |
+| [config.yaml](../../config.yaml) | No change needed at Level 0 + δ; `model.type: constant` continues to work. (For Level 2+ work a `covariates:` block would be added.) |
 | `tests/` | **§4.2 Step G** adds simulation-based recovery tests. |
 
 ## 5. Key references (organized by topic)
@@ -385,7 +385,7 @@ Confirmed in-plan:
 - **Scope** — methodology writeup + mapping to the existing openpois code. The plan above reflects this: each level states the math and then points at the file(s) where it lives (or should live).
 - **Event type** — terminal / first-event only. `T_i ~ Exponential(λ)` is the right primitive; recurrent-event methods are *not* required at any level.
 - **What an "individual" is** — a `(POI, name-iteration)` pair. Every time the name changes, the POI spawns a new individual with its own clock anchored at the name-change event. Clock `t = 0` is either POI creation time or the most recent change of the name tag.
-- **Time origin `t_{i,0}`** — falls out of the individual definition above. In the existing code, `last_tag_timestamp` at [format_observations.py](src/openpois/osm/format_observations.py) serves as the per-individual `t = 0`, which is the correct anchor.
+- **Time origin `t_{i,0}`** — falls out of the individual definition above. In the existing code, `last_tag_timestamp` at [format_observations.py](../../src/openpois/osm/format_observations.py) serves as the per-individual `t = 0`, which is the correct anchor.
 - **The δ-component has a plausible interpretation.** In this POI-name setup, the δ-component corresponds to *names that change almost immediately after being set* — the natural candidates being vandalism reverts, typo fixes, and duplicate-edit clean-up. This is a meaningful separate data-generating process, not just a nuisance parameter, and the mixture structure of §1.7 captures it cleanly.
 
 **No open methodology questions remain.** The next step is to implement §1.7 at Level 0 (plus propagating both predictions forms from §1.7) before moving on to the Level 2+ extensions that are not yet built.
@@ -423,9 +423,9 @@ Data sources (cartographic-boundary line, single national files): CBSA
 (`P1_001N`, covers CDPs which the Population Estimates Program omits; fetched via
 the Census API with a key and cached to CSV).
 
-Code: [src/openpois/io/census_areas.py](src/openpois/io/census_areas.py)
+Code: [src/openpois/io/census_areas.py](../../src/openpois/io/census_areas.py)
 (download/load + `classify_places`-feeding loaders),
-[src/openpois/io/indicators.py](src/openpois/io/indicators.py)
+[src/openpois/io/indicators.py](../../src/openpois/io/indicators.py)
 (`classify_places`, `assign_indicators`, `element_coordinates`,
 `element_indicator_map`). The element coordinate is the snapshot geometry's
 representative point, with a fallback to the last-known node lat/lon recovered
@@ -465,10 +465,10 @@ log λ_i = log_lambda_0
   **amenity-only reproduces `RandomByTypeModel` exactly** (asserted to machine
   precision in tests).
 
-Code: [`RandomEffectsModel`](src/openpois/models/osm_models.py) (registry key
+Code: [`RandomEffectsModel`](../../src/openpois/models/osm_models.py) (registry key
 `random_effects`); config block `osm_turnover_model.random_effects` in
-[config.yaml](config.yaml); metadata assembly + factor-aware output in
-[scripts/models/osm_turnover.py](scripts/models/osm_turnover.py).
+[config.yaml](../../config.yaml); metadata assembly + factor-aware output in
+[scripts/models/osm_turnover.py](../../scripts/models/osm_turnover.py).
 
 ### 7.3 Cell-based sufficient statistics (generalizes §1.2 / §4.1)
 
@@ -496,7 +496,7 @@ two paths are asserted equal in value **and gradient** for every term combinatio
 
 ### 7.4 Predictive-fit metrics and cross-validation (supersedes the §3 to-do)
 
-[src/openpois/models/metrics.py](src/openpois/models/metrics.py) provides a
+[src/openpois/models/metrics.py](../../src/openpois/models/metrics.py) provides a
 model-agnostic comparison framework built on a per-observation, per-draw ZIE
 log-likelihood matrix (the model exposes `pointwise_log_likelihood`; the dense
 formula is used since the sufficient-stats path can't produce pointwise values):
@@ -518,7 +518,7 @@ formula is used since the sufficient-stats path can't produce pointwise values):
 Per-observation reductions are streamed in row-blocks so the `(draws, N)` matrix
 is never materialized at national scale. A small national fixture
 (~10k observations, 5 MSAs × 10 amenity types, whole POIs) is built by
-[scripts/exploratory/build_test_dataset.py](scripts/exploratory/build_test_dataset.py)
+[scripts/exploratory/build_test_dataset.py](../../scripts/exploratory/build_test_dataset.py)
 for fast model iteration. `scripts/models/osm_turnover.py` writes
 `metrics_summary.csv` + `metrics_subgroup.csv` for any model exposing the
 pointwise likelihood.
@@ -556,9 +556,9 @@ modeled as a fresh draw from the estimated heterogeneity (with appropriately
 inflated variance), while an unseen *interaction* — already weakly identified and
 tightly shrunk — simply reverts to its margins.
 
-Code: [src/openpois/models/reconstruct.py](src/openpois/models/reconstruct.py)
+Code: [src/openpois/models/reconstruct.py](../../src/openpois/models/reconstruct.py)
 (posterior-predictive curves per cell, vectorized over draws, chunked over cells);
-[scripts/osm_snapshot/apply_model_random_effects.py](scripts/osm_snapshot/apply_model_random_effects.py)
+[scripts/osm_snapshot/apply_model_random_effects.py](../../scripts/osm_snapshot/apply_model_random_effects.py)
 (streams the snapshot, enriches + labels each batch, reconstructs each unique cell
 once via a cache, reads off confidence at years-since-edit). The fit step saves a
 long-form `factor_lookups.csv` (incl. the interaction's `amenity`/`msa_code`
@@ -567,7 +567,7 @@ is asserted to match `ModelFitter.predict` on observed cells.
 
 ### 7.6 Data loading (implementation note)
 
-[src/openpois/osm/format_observations.py](src/openpois/osm/format_observations.py)
+[src/openpois/osm/format_observations.py](../../src/openpois/osm/format_observations.py)
 gained a DuckDB **window-function** implementation (`format_observations_window`)
 of the per-POI state machine (`add_to_list` as a cumulative max; `tag_value`
 delete/re-add and `keep_keys` stickiness as null-preserving
@@ -586,17 +586,17 @@ and the shared-label assignment into a single streaming pass and emits
 
 | File | Role |
 |---|---|
-| [src/openpois/io/census_areas.py](src/openpois/io/census_areas.py) | **New.** Census CBSA / Place / population download + load (§7.1). |
-| [src/openpois/io/indicators.py](src/openpois/io/indicators.py) | **New.** `classify_places`, `assign_indicators`, element coordinate + indicator map (§7.1). |
-| [src/openpois/osm/format_observations.py](src/openpois/osm/format_observations.py) | DuckDB window build + `osm_type` column (§7.6). |
-| [scripts/osm_data/format_tabular.py](scripts/osm_data/format_tabular.py) | Element-level enrichment + streaming label/explode folded into the build (§7.1, §7.6). |
-| [src/openpois/models/osm_models.py](src/openpois/models/osm_models.py) | **`RandomEffectsModel`** + cell sufficient stats + `pointwise_log_likelihood` (§7.2, §7.3). |
-| [src/openpois/models/metrics.py](src/openpois/models/metrics.py) | **New.** RMSE / LPPD / WAIC, subgroup, stratified 10-fold CV (§7.4). |
-| [src/openpois/models/reconstruct.py](src/openpois/models/reconstruct.py) | **New.** Per-cell posterior-predictive reconstruction + unseen-group back-off (§7.5). |
-| [scripts/models/osm_turnover.py](scripts/models/osm_turnover.py) | `random_effects` wiring, factor-aware outputs, metrics + `factor_lookups.csv` (§7.2, §7.4, §7.5). |
-| [scripts/osm_snapshot/apply_model_random_effects.py](scripts/osm_snapshot/apply_model_random_effects.py) | **New.** Reconstruct-from-params snapshot rating (§7.5). |
-| [scripts/exploratory/build_test_dataset.py](scripts/exploratory/build_test_dataset.py) | **New.** National test fixture (§7.4). |
-| [config.yaml](config.yaml) | `download.census_areas`, `directories.census_areas`, `osm_turnover_model.random_effects`, metrics + `factor_lookups` model-output files. |
+| [src/openpois/io/census_areas.py](../../src/openpois/io/census_areas.py) | **New.** Census CBSA / Place / population download + load (§7.1). |
+| [src/openpois/io/indicators.py](../../src/openpois/io/indicators.py) | **New.** `classify_places`, `assign_indicators`, element coordinate + indicator map (§7.1). |
+| [src/openpois/osm/format_observations.py](../../src/openpois/osm/format_observations.py) | DuckDB window build + `osm_type` column (§7.6). |
+| [scripts/osm_data/format_tabular.py](../../scripts/osm_data/format_tabular.py) | Element-level enrichment + streaming label/explode folded into the build (§7.1, §7.6). |
+| [src/openpois/models/osm_models.py](../../src/openpois/models/osm_models.py) | **`RandomEffectsModel`** + cell sufficient stats + `pointwise_log_likelihood` (§7.2, §7.3). |
+| [src/openpois/models/metrics.py](../../src/openpois/models/metrics.py) | **New.** RMSE / LPPD / WAIC, subgroup, stratified 10-fold CV (§7.4). |
+| [src/openpois/models/reconstruct.py](../../src/openpois/models/reconstruct.py) | **New.** Per-cell posterior-predictive reconstruction + unseen-group back-off (§7.5). |
+| [scripts/models/osm_turnover.py](../../scripts/models/osm_turnover.py) | `random_effects` wiring, factor-aware outputs, metrics + `factor_lookups.csv` (§7.2, §7.4, §7.5). |
+| [scripts/osm_snapshot/apply_model_random_effects.py](../../scripts/osm_snapshot/apply_model_random_effects.py) | **New.** Reconstruct-from-params snapshot rating (§7.5). |
+| [scripts/exploratory/build_test_dataset.py](../../scripts/exploratory/build_test_dataset.py) | **New.** National test fixture (§7.4). |
+| [config.yaml](../../config.yaml) | `download.census_areas`, `directories.census_areas`, `osm_turnover_model.random_effects`, metrics + `factor_lookups` model-output files. |
 | `tests/test_osm_models.py`, `tests/test_metrics.py`, `tests/test_reconstruct.py`, `tests/test_format_observations.py` | Regression coverage for all of the above (incl. amenity-only ≡ `RandomByTypeModel`, suff-stats ≡ dense, reconstruct ≡ predict, golden window ≡ state machine). |
 
 ## 8. Time-varying λ — the breakpoint (two-rate) model (Level 4, implemented)
@@ -606,7 +606,7 @@ and the shared-label assignment into a single streaming pass and emits
 Every model here enters the likelihood **only** through the cumulative hazard
 over each interval, `H(t1, t2) = ∫_{t1}^{t2} λ(a) da`, via `P(change) = 1 −
 exp(−H)` and the ZIE δ discount on first intervals (§1.7). The fitter treats
-`event_rate_fun`'s output as exactly this `H` ([model_fitter.py](src/openpois/models/model_fitter.py) `make_log_density`; [osm_models.py](src/openpois/models/osm_models.py) `_zie_pointwise_loglik`). For a **constant** λ, `H = λ·(t2 − t1) = λ·Δt`. A time-varying λ only swaps in a different closed-form `H` — nothing downstream changes. **Design rule:** only adopt λ(a) forms whose integral has a closed form (no quadrature in the inner loop).
+`event_rate_fun`'s output as exactly this `H` ([model_fitter.py](../../src/openpois/models/model_fitter.py) `make_log_density`; [osm_models.py](../../src/openpois/models/osm_models.py) `_zie_pointwise_loglik`). For a **constant** λ, `H = λ·(t2 − t1) = λ·Δt`. A time-varying λ only swaps in a different closed-form `H` — nothing downstream changes. **Design rule:** only adopt λ(a) forms whose integral has a closed form (no quadrature in the inner loop).
 
 ### 8.2 Time axis = tag age
 
@@ -615,7 +615,7 @@ The hazard clock is the tag's **age since the current value was established**
 `age_end = t2 − last_tag` (in years); `age_start = 0` on the first interval, and
 `age_end − age_start = tag_years` so per-row hazards telescope to each
 individual's cumulative hazard. These columns are emitted by
-[`prepare_data_for_model`](src/openpois/models/setup.py); constant-λ models
+[`prepare_data_for_model`](../../src/openpois/models/setup.py); constant-λ models
 ignore them.
 
 ### 8.3 The two-rate breakpoint
@@ -638,12 +638,12 @@ median `t_B = 1` year, config key `osm_turnover_model.t_breakpoint_prior`);
 kinks given enough straddling intervals and the log-normal `t_B` prior.
 
 Code: `ConstantBreakpointModel` (subclass of `ConstantModel`) in
-[osm_models.py](src/openpois/models/osm_models.py), registered as model type
+[osm_models.py](../../src/openpois/models/osm_models.py), registered as model type
 `constant_breakpoint`; toggle with `--model-type constant_breakpoint`.
 
 ### 8.4 Rating consequence (tag age vs. last edit)
 
-Snapshot rating ([apply_model.py](scripts/osm_snapshot/apply_model.py)) anchors
+Snapshot rating ([apply_model.py](../../scripts/osm_snapshot/apply_model.py)) anchors
 the survival clock at `last_edited` and asks `P(change within elapsed)`. That is
 memoryless-correct **only for constant λ**. Under a tag-age hazard the rating
 must integrate the hazard at the tag's *true age* over the `[last_edited, now]`
@@ -700,7 +700,7 @@ So the honest question is: *after the amenity / MSA / urbanicity random effects
 (§7) and the ZIE δ (§1.7), is there residual heterogeneity in λ that the
 homogeneous-Poisson assumption misses?*
 
-**Diagnostic module.** [src/openpois/models/dispersion.py](src/openpois/models/dispersion.py)
+**Diagnostic module.** [src/openpois/models/dispersion.py](../../src/openpois/models/dispersion.py)
 implements three complementary discrepancy statistics, each with a
 posterior-predictive Bayesian p-value (`ppp`) and a readable dispersion ratio
 `φ̂` (≈ 1 ⇒ well specified):
@@ -720,9 +720,9 @@ the `(S, N)` matrix), so it runs at national scale (N ≈ 5.7M, S ≈ 2k) in
 minutes. `dispersion_report(model, fitter)` drives it from a live fit;
 `dispersion_report_from_probs(df, get_probs, …)` is the JAX-decoupled core, used
 to score a fit reconstructed off disk. Tests:
-[tests/test_dispersion.py](tests/test_dispersion.py) (null calibration +
+[tests/test_dispersion.py](../../tests/test_dispersion.py) (null calibration +
 injected-frailty power). It is wired into
-[scripts/models/osm_turnover.py](scripts/models/osm_turnover.py)
+[scripts/models/osm_turnover.py](../../scripts/models/osm_turnover.py)
 (`dispersion_summary` / `dispersion_subgroup` / `dispersion_calibration`).
 
 ### 9.2 The headline finding on the production fit
@@ -747,7 +747,7 @@ motivated the frailty / declining-hazard experiments in §9.3.
 ### 9.3 Frailty / declining-hazard models — and why they failed
 
 Two declining-hazard tag-age baselines were implemented as drop-ins on the
-[ConstantBreakpointModel](src/openpois/models/osm_models.py) scaffolding (they
+[ConstantBreakpointModel](../../src/openpois/models/osm_models.py) scaffolding (they
 inherit `age_start` / `age_end` handling and the ZIE δ; only the integrated
 hazard changes), registered as model types `weibull` and `lomax`:
 
@@ -762,8 +762,8 @@ hazard changes), registered as model types `weibull` and `lomax`:
 
 Both have closed-form cumulative hazards (the §8.1 design rule), keep δ, and
 compose with the proportional-hazards random effects. Tests:
-[tests/test_hazard_models.py](tests/test_hazard_models.py). Experiment runner:
-[scripts/exploratory/fit_hazard_model_and_diagnose.py](scripts/exploratory/fit_hazard_model_and_diagnose.py)
+[tests/test_hazard_models.py](../../tests/test_hazard_models.py). Experiment runner:
+[scripts/exploratory/fit_hazard_model_and_diagnose.py](../../scripts/exploratory/fit_hazard_model_and_diagnose.py)
 (fit a subsample, WAIC on a held-out subset, dispersion on the full data, with a
 same-handicap constant baseline).
 
@@ -855,8 +855,8 @@ turnover rate is a stable **~1–4 %/yr** across grid spacings. The residual
 heterogeneity the §7 random effects already absorb (they took the edit-triggered
 33 → 25; on grid data they would push 4 toward ~1–2). **No frailty / NB-type
 likelihood is needed.** (Measurement scripts:
-[scripts/exploratory/run_dispersion_on_fit.py](scripts/exploratory/run_dispersion_on_fit.py),
-[scripts/exploratory/refit_breakpoint_and_diagnose.py](scripts/exploratory/refit_breakpoint_and_diagnose.py),
+[scripts/exploratory/run_dispersion_on_fit.py](../../scripts/exploratory/run_dispersion_on_fit.py),
+[scripts/exploratory/refit_breakpoint_and_diagnose.py](../../scripts/exploratory/refit_breakpoint_and_diagnose.py),
 `fit_hazard_model_and_diagnose.py`, and the calendar-grid Part A/B analyses
 logged under `~/data/openpois/logs/grid_part*.log`.)
 
@@ -869,7 +869,7 @@ delay; it was the edit-triggered observation *timing*, which calendar-gridding
 removes.
 
 **Recommended follow-up (not yet implemented):** add a calendar-grid mode to
-[src/openpois/osm/format_observations.py](src/openpois/osm/format_observations.py)
+[src/openpois/osm/format_observations.py](../../src/openpois/osm/format_observations.py)
 that samples each element's reconstructed state on a fixed grid (and pulls in
 never-edited POIs from the full history — they are absent from the current
 observation table, so the quick test above, which used only edited elements,
@@ -1015,9 +1015,9 @@ Latent-state / delayed-observation frameworks (for the under-reporting gap):
   data-construction follow-up), and (b) under-reporting, which makes `λ̂` a
   lower bound on true turnover and is addressable only with external calibration
   leverage.
-- **New code this session:** [dispersion.py](src/openpois/models/dispersion.py) +
-  [test_dispersion.py](tests/test_dispersion.py); `WeibullModel` / `LomaxModel`
-  in [osm_models.py](src/openpois/models/osm_models.py) +
-  [test_hazard_models.py](tests/test_hazard_models.py); the dispersion report
-  wiring in [osm_turnover.py](scripts/models/osm_turnover.py); and the
+- **New code this session:** [dispersion.py](../../src/openpois/models/dispersion.py) +
+  [test_dispersion.py](../../tests/test_dispersion.py); `WeibullModel` / `LomaxModel`
+  in [osm_models.py](../../src/openpois/models/osm_models.py) +
+  [test_hazard_models.py](../../tests/test_hazard_models.py); the dispersion report
+  wiring in [osm_turnover.py](../../scripts/models/osm_turnover.py); and the
   exploratory diagnostic scripts under `scripts/exploratory/`.

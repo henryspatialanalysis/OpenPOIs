@@ -57,13 +57,13 @@ history fall back to `a_last_edit = 0`.
 
 | File | What |
 |---|---|
-| [src/openpois/models/setup.py](src/openpois/models/setup.py) | `prepare_data_for_model` emits `age_start` / `age_end` (tag-age bounds; `age_end − age_start == tag_years`, `age_start == 0` on first intervals). Additive — constant/RE models ignore them. |
-| [src/openpois/models/osm_models.py](src/openpois/models/osm_models.py) | `_breakpoint_integrated_hazard(lam1, lam2, t_b, age_start, age_end)` (the clamp formula); `ConstantBreakpointModel` (subclass of `ConstantModel`, reuses the ZIE δ machinery); registry key `constant_breakpoint`; `DEFAULT_T_BREAKPOINT_PRIOR = (0.0, 1.0)`. |
-| [scripts/models/osm_turnover.py](scripts/models/osm_turnover.py) | `--model-type constant_breakpoint`; wires `osm_turnover_model.t_breakpoint_prior` into model metadata. |
-| [config.yaml](config.yaml) | `osm_turnover_model.t_breakpoint_prior: [0.0, 1.0]` — (loc, scale) on log `t_B`; loc 0 → median `t_B` = 1 yr. |
-| [scripts/osm_data/add_turnover_columns.py](scripts/osm_data/add_turnover_columns.py) | Final-stage augmentation: reuses an existing `osm_observations.parquet` (no history re-download), adds `age_start`/`age_end`, and emits `osm_current_tag.parquet` — one row per element with `tag_established` (latest version's `last_tag_timestamp`) + `last_seen`. |
-| [scripts/osm_snapshot/apply_model_breakpoint.py](scripts/osm_snapshot/apply_model_breakpoint.py) | Rates the live snapshot via the closed-form `Λ`. `load_breakpoint_draws`, `cumulative_hazard`, `turnover_stats`. Output columns: `p_turnover_*` = **P(change)**, `conf_*` = 1 − P (P(no change)), `tag_age_years`, `matched_history`. |
-| [tests/test_osm_models.py](tests/test_osm_models.py) | `test_breakpoint_integrated_hazard`, `test_constant_breakpoint_recovery`, `test_constant_breakpoint_reduces_to_constant`, `test_predictions_schema_constant_breakpoint`, `test_constant_breakpoint_requires_age_columns`, `test_prepare_data_emits_age_columns`. |
+| [src/openpois/models/setup.py](../../src/openpois/models/setup.py) | `prepare_data_for_model` emits `age_start` / `age_end` (tag-age bounds; `age_end − age_start == tag_years`, `age_start == 0` on first intervals). Additive — constant/RE models ignore them. |
+| [src/openpois/models/osm_models.py](../../src/openpois/models/osm_models.py) | `_breakpoint_integrated_hazard(lam1, lam2, t_b, age_start, age_end)` (the clamp formula); `ConstantBreakpointModel` (subclass of `ConstantModel`, reuses the ZIE δ machinery); registry key `constant_breakpoint`; `DEFAULT_T_BREAKPOINT_PRIOR = (0.0, 1.0)`. |
+| [scripts/models/osm_turnover.py](../../scripts/models/osm_turnover.py) | `--model-type constant_breakpoint`; wires `osm_turnover_model.t_breakpoint_prior` into model metadata. |
+| [config.yaml](../../config.yaml) | `osm_turnover_model.t_breakpoint_prior: [0.0, 1.0]` — (loc, scale) on log `t_B`; loc 0 → median `t_B` = 1 yr. |
+| [scripts/osm_data/add_turnover_columns.py](../../scripts/osm_data/add_turnover_columns.py) | Final-stage augmentation: reuses an existing `osm_observations.parquet` (no history re-download), adds `age_start`/`age_end`, and emits `osm_current_tag.parquet` — one row per element with `tag_established` (latest version's `last_tag_timestamp`) + `last_seen`. |
+| [scripts/osm_snapshot/apply_model_breakpoint.py](../../scripts/osm_snapshot/apply_model_breakpoint.py) | Rates the live snapshot via the closed-form `Λ`. `load_breakpoint_draws`, `cumulative_hazard`, `turnover_stats`. Output columns: `p_turnover_*` = **P(change)**, `conf_*` = 1 − P (P(no change)), `tag_age_years`, `matched_history`. |
+| [tests/test_osm_models.py](../../tests/test_osm_models.py) | `test_breakpoint_integrated_hazard`, `test_constant_breakpoint_recovery`, `test_constant_breakpoint_reduces_to_constant`, `test_predictions_schema_constant_breakpoint`, `test_constant_breakpoint_requires_age_columns`, `test_prepare_data_emits_age_columns`. |
 
 **Parameters:** `log_lambda_1`, `log_lambda_2` (each N(0, 3) on the log scale,
 same prior as the constant model's λ), `log_t_breakpoint` (N(0, 1) → log-normal
@@ -169,5 +169,5 @@ On disk (uncommitted; production versions untouched):
 - Logs in `~/data/openpois/logs/` (`augment_20260608`, `fit_breakpoint_20260608`,
   `apply_breakpoint_20260608`).
 
-Production pins in [config.yaml](config.yaml) (`osm_data: 20260521`,
+Production pins in [config.yaml](../../config.yaml) (`osm_data: 20260521`,
 `model_output: 20260422_by_shared_label`) and their outputs were never modified.
