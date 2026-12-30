@@ -93,7 +93,8 @@ record.
 
 An **inverse-frequency weighting** would be the principled improvement — an
 identifier held by one POI is near-conclusive, one held by 34,162 is worth
-almost nothing. That is the `u` probability of Fellegi-Sunter; not yet built.
+almost nothing. That is the `u` probability of Fellegi-Sunter. A simple form is built but
+off (`weigh_identifiers_by_rarity`, see "Optional rules").
 
 ### What is not comparable (since 2026-12-17)
 
@@ -150,9 +151,49 @@ banks and schools. For an unnamed feature, type plus tight distance genuinely is
 the evidence. 89,235 of the 119,348 unnamed matches in that band are within 25 m.
 
 So do **not** add a rule requiring a named OSM POI — it would discard ~119k
-mostly-correct matches. The cleaner fix is to renormalise the weights over the
-components that actually have evidence, exactly as the identifier component now
-does, letting these score on merit instead of being capped. Not yet built.
+mostly-correct matches. `match_options.redistribute_missing_name` (next section)
+gives the name weight to the other components instead.
+
+## Optional rules (`conflation.match_options`, all off)
+
+Built 2026-12-29 and **off by default**. With all of them off the matcher returns
+exactly the pairs it returned before (13,818 of 13,818 in Seattle). Turn one on only
+after its precision sample.
+
+| Switch | Rule | Pairs changed, 5 areas (49,655 matches) |
+|---|---|--:|
+| `redistribute_missing_name` (#68) | A pair with no name to compare gives the name weight to its other parts and needs 0.8333. Without an identifier that is today's 0.70, so the same pairs match with a higher score. Pairs are still *ranked* on the old score, so an unnamed place never takes a record from a named one. | +0 / −1 |
+| `outline_labels` (#57) | Big stores are measured to the building outline, for pairs with a big-store label on both sides and nearly the same whole name. Counters in the store stay separate. Set it to the `big_box.labels` list. | +19 / −5 |
+| `refuse_site_parts` (#56) | No match between a large hospital, university, school, hotel or campground and a place of another type inside it whose whole name differs. | +6 / −12 |
+| `weigh_identifiers_by_rarity` (#69) | An agreeing website, phone or brand id counts `1 / (1 + log10(places sharing it))`. Disagreements keep their weight. | +1 / −21 |
+
+The areas are parts of Seattle, Phoenix, Nashville, Boston and central Iowa, on the July
+2026 snapshots; "Specialty Store" joined `big_box.labels` after that count. Read by eye,
+not checked on the web:
+
+- **Outline:** all 19 added pairs are the same store.
+- **Site parts:** about 9 of the 12 removed pairs were wrong (a hospital and one doctor, a
+  university and one institute). The other three are VA medical centres under two names. A
+  first version that also compared places of the *same* type removed 668 pairs, most of
+  them correct ("Showa Boston" / "Showa Boston Institute"), so do not widen it.
+- **Rarity: leave it off as it is.** Most of the 21 pairs it removes are correct: same
+  name, different types, and the shared website was what carried them over 0.70.
+
+**Why big stores were listed twice** (21 unmatched same-name pairs in those areas): not
+conflicting websites. OSM's `shop=doityourself` (Lowe's, Home Depot) gets the label
+Specialty Store, whose 50 m search radius ends inside the building; and Costco, Sam's Club
+and Walmart Supercenter have different types in the two sources, which leaves them at 0.62
+to 0.68.
+
+**How to test a switch**
+
+```bash
+python scripts/conflation/compare_match_options.py --out-dir <dir>   # current versions
+```
+
+It lists every changed pair in `changed_pairs.csv`. Check a sample on the web. The switch
+stays on if precision is at least today's (about 87% for 0.70-0.80, 97% above) and correct
+matches do not fall. A resumed run refuses match checkpoints made with other settings.
 
 ## The shadow matcher shares this configuration
 

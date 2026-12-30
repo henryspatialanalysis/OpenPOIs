@@ -11,6 +11,11 @@ Code changes for the next release. No data has been published with them yet.
   from `osm-parquet/`.
 - **Recycling centres** (`amenity=recycling` with `recycling_type=centre`) are included
   under Other Amenity. Containers stay out.
+- **Optional matching rules, all off** (`conflation.match_options`): big stores measured to
+  their outline, no match between a large site and a differently named part of it, unnamed
+  places scored on the evidence they have, and shared websites counted less. Also
+  optional: keep showing the Overture record of the last release. Matching is unchanged
+  until one is turned on.
 - **The snapshot keeps each Overture record's providers and last update.**
 - **Version details in the README are recorded by the pipeline**, not typed by hand.
 - **Manual overrides:** a missing file stops the run, and the run summary lists each

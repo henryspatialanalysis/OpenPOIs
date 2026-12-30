@@ -52,6 +52,7 @@ from openpois.conflation.chunking import extract_centroids_lonlat
 from openpois.conflation.dedup_osm_brand import dedup_osm_brand
 from openpois.conflation.dedup_overture import mark_no_conflate
 from openpois.conflation.match import (
+    MatchOptions,
     compute_match_scores,
     mask_widely_shared,
     normalize_identifier_array,
@@ -65,6 +66,7 @@ from openpois.conflation.merge import (
     build_merge_parts_chunked,
     save_conflated_from_parts,
 )
+from openpois.conflation.outlines import build_osm_outlines
 from openpois.conflation.spill import spill_rows
 from openpois.conflation.taxonomy import (
     EXCLUDE_LABEL,
@@ -171,6 +173,10 @@ WEIGHTS_WITH_ID = (
 WEIGHTS_NO_ID = (
     float(DISTANCE_WEIGHT), float(NAME_WEIGHT),
     float(TYPE_WEIGHT), float(IDENTIFIER_WEIGHT),
+)
+# Optional matching rules, all off unless config.yaml turns them on.
+MATCH_OPTIONS = MatchOptions.from_config(
+    config.get("conflation", "match_options", fail_if_none = False)
 )
 CHUNK_SIZE = config.get("conflation", "chunk_size")
 CHUNK_TARGET_POIS = config.get(
@@ -817,6 +823,8 @@ if __name__ == "__main__":
     checkpoint_dir: Path | None = None
 
     if args.no_chunk:
+        if MATCH_OPTIONS != MatchOptions():
+            raise SystemExit("--no-chunk does not support conflation.match_options.")
         # -- Non-chunked baseline (full-dataset pipeline) ----------
         print(
             f"\nFinding spatial candidates (max {MAX_RADIUS_M}m) ..."
@@ -906,6 +914,11 @@ if __name__ == "__main__":
         overture_centroids_lonlat = extract_centroids_lonlat(
             np.asarray(overture_gdf.geometry.values)
         )
+        outlines = None
+        if MATCH_OPTIONS.needs_outlines:
+            outlines = build_osm_outlines(osm_gdf.geometry.values)
+            print(f"  {len(outlines):,} large OSM outlines kept for matching")
+        print(f"  Match options: {MATCH_OPTIONS}")
         del osm_gdf, overture_gdf
         log_rss("after dropping gdfs (centroids extracted)")
 
@@ -943,7 +956,10 @@ if __name__ == "__main__":
             checkpoint_dir = checkpoint_dir,
             osm_order = osm_order,
             overture_order = overture_order,
+            options = MATCH_OPTIONS,
+            outlines = outlines,
         )
+        del outlines
         del osm_centroids_lonlat, overture_centroids_lonlat
         print(
             f"  Selected {len(matches):,} one-to-one matches "

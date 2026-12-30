@@ -19,10 +19,13 @@ Spatial candidate matching and scoring for POI conflation.
 from __future__ import annotations
 
 import gc
+import json
 import re
+import shutil
 import tempfile
 import time
 import warnings
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -42,6 +45,8 @@ from openpois.conflation.chunking import (
     extract_centroids_lonlat,
     lonlat_to_latlon_rad,
 )
+from openpois.conflation.ghost_osm import normalise_name
+from openpois.conflation.outlines import OsmOutlines
 
 EARTH_RADIUS_M = 6_371_000.0
 
@@ -55,6 +60,47 @@ _MATCH_PART_COLS = [
     "identifier_score",
     "composite_score",
 ]
+
+
+@dataclass(frozen = True)
+class MatchOptions:
+    """Optional matching rules. The defaults are the rules in production.
+
+    See ``conflation.match_options`` in config.yaml and docs/match-scoring.md.
+    """
+
+    # #68: a pair without any name to compare gives the name weight to its other
+    # components, and has its own limit. Pairs are still *ranked* on the score with
+    # the neutral 0.5, so an unnamed place never takes a record from a named one.
+    redistribute_missing_name: bool = False
+    min_match_score_unnamed: float = 0.8333
+    # #69: an agreeing identifier counts less, the more places share its value.
+    weigh_identifiers_by_rarity: bool = False
+    # #57: big-store labels. A pair with such a label on both sides and nearly the
+    # same whole name is measured to the building's outline. Empty = off.
+    outline_labels: tuple = ()
+    outline_min_name_ratio: float = 80.0
+    # How far beyond the label's radius the outline may reach.
+    outline_max_extent_m: float = 250.0
+    # #56: refuse a pair of different labels when the Overture point lies inside a
+    # large OSM site and the whole names differ.
+    refuse_site_parts: bool = False
+    site_labels: tuple = ("Hospital", "University", "School", "Hotel", "Campground")
+    site_min_area_m2: float = 10_000.0
+    site_min_name_ratio: float = 60.0
+
+    @property
+    def needs_outlines(self) -> bool:
+        return bool(self.outline_labels) or self.refuse_site_parts
+
+    @classmethod
+    def from_config(cls, block: dict | None) -> "MatchOptions":
+        """Build from the ``conflation.match_options`` block; unknown keys raise."""
+        block = dict(block or {})
+        for key in ("outline_labels", "site_labels"):
+            if key in block:
+                block[key] = tuple(block[key] or ())
+        return cls(**block)
 
 
 # -----------------------------------------------------------------
@@ -89,6 +135,7 @@ def find_spatial_candidates(
     chunk_size: int = 500_000,
     osm_centroids_rad: np.ndarray | None = None,
     overture_centroids_rad: np.ndarray | None = None,
+    osm_extent_m: np.ndarray | None = None,
 ) -> pd.DataFrame:
     """
     Find spatially proximate (OSM, Overture) candidate pairs.
@@ -110,6 +157,8 @@ def find_spatial_candidates(
             ``osm_geom`` here.
         overture_centroids_rad: Precomputed Overture centroid array
             in (lat_rad, lon_rad). Same semantics as above.
+        osm_extent_m: Per-OSM-POI metres added to the (capped) search radius,
+            for areas that are then measured to their outline.
 
     Returns:
         DataFrame with columns: osm_idx, overture_idx, distance_m.
@@ -127,9 +176,10 @@ def find_spatial_candidates(
         else _extract_centroids_rad(osm_geom)
     )
     # Clip radii to max and convert to radians once
-    osm_radii_rad = (
-        np.minimum(osm_radii_m, max_radius_m) / EARTH_RADIUS_M
-    )
+    search_m = np.minimum(osm_radii_m, max_radius_m)
+    if osm_extent_m is not None:
+        search_m = search_m + osm_extent_m
+    osm_radii_rad = search_m / EARTH_RADIUS_M
     n_osm = len(osm_coords)
 
     all_osm = []
@@ -228,6 +278,7 @@ def compute_name_scores(
     osm_idx: np.ndarray,
     overture_idx: np.ndarray,
     chunk_size: int = 2_000_000,
+    missing_score: float = 0.5,
 ) -> np.ndarray:
     """
     Compute name match score for each candidate pair.
@@ -235,7 +286,7 @@ def compute_name_scores(
     Pre-normalizes source arrays once (~15M strings), then scores
     in chunks to limit peak memory. Takes the max of up to 4
     comparisons (name-name, brand-brand, name-brand cross).
-    Returns 0.5 (neutral) when all are null.
+    Returns ``missing_score`` (0.5, neutral) when all are null.
     """
     # Normalize source arrays once (15M total, not 80M indexed)
     norm_on = _normalize_name_array(osm_names)
@@ -268,7 +319,7 @@ def compute_name_scores(
             )
             chunk_scores = np.nanmax(stacked, axis = 1)
         scores[start:end] = np.where(
-            np.isnan(chunk_scores), 0.5, chunk_scores
+            np.isnan(chunk_scores), missing_score, chunk_scores
         )
 
     del norm_on, norm_ob, norm_vn, norm_vb
@@ -461,6 +512,44 @@ def normalize_identifier_array(arr: np.ndarray, kind: str) -> np.ndarray:
     return np.array([fn(v) for v in arr], dtype = object)
 
 
+def identifier_rarity(
+    osm_arr: np.ndarray | None, overture_arr: np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """How much a value says about *one place*: ``1 / (1 + log10 holders)`` per row.
+
+    ``holders`` is the larger of the numbers of OSM and Overture rows with the same
+    normalized value. A value on one place gives 1, on 10 places 0.5, on 34,000
+    places 0.18. Count over the full tables, never over one chunk.
+    """
+    if osm_arr is None or overture_arr is None:
+        return None
+    sides = [pd.Series(a, dtype = object) for a in (osm_arr, overture_arr)]
+    counts = [s[s != ""].value_counts() for s in sides]
+    holders = pd.concat(counts, axis = 1).max(axis = 1).clip(lower = 1)
+    rarity = 1.0 / (1.0 + np.log10(holders.astype(float)))
+    return tuple(
+        s.map(rarity).fillna(1.0).to_numpy(dtype = np.float32) for s in sides
+    )
+
+
+def _pair_rarity(
+    kinds: list[tuple], osm_idx: np.ndarray, overture_idx: np.ndarray,
+) -> np.ndarray:
+    """Weight in [0, 1] of each pair's identifier evidence.
+
+    ``kinds`` holds (rarity or None, agreement mask) per kind. A pair takes its
+    strongest agreeing value. A disagreement keeps its full weight: two gas stations
+    with the websites of two chains differ, however many places each chain has.
+    """
+    weight = np.zeros(len(osm_idx))
+    for rarity, agree in kinds:
+        value = 1.0 if rarity is None else np.minimum(
+            rarity[0][osm_idx], rarity[1][overture_idx],
+        )
+        weight = np.where(agree, np.maximum(weight, value), weight)
+    return np.where(weight > 0, weight, 1.0)
+
+
 def compute_identifier_scores(
     osm_websites: np.ndarray,
     osm_phones: np.ndarray,
@@ -471,7 +560,8 @@ def compute_identifier_scores(
     osm_idx: np.ndarray,
     overture_idx: np.ndarray,
     same_domain_websites_comparable: bool = True,
-) -> tuple[np.ndarray, np.ndarray]:
+    rarity: dict | None = None,
+) -> tuple:
     """
     Score shared identifiers, and report where the comparison was possible.
 
@@ -500,9 +590,11 @@ def compute_identifier_scores(
     still agree, and websites on different registrable domains still
     disagree.
 
-    Returns ``(scores, comparable)``.
+    Returns ``(scores, comparable)``, or with ``rarity`` (kind ->
+    ``identifier_rarity``) ``(scores, comparable, weight)``.
     """
     n = len(osm_idx)
+    kinds = []
     scores = np.zeros(n, dtype = np.float64)
     comparable = np.zeros(n, dtype = bool)
 
@@ -532,7 +624,11 @@ def compute_identifier_scores(
             both[differ[same_site]] = False
         comparable |= both
         scores[agree] = 1.0
+        if rarity is not None:
+            kinds.append((rarity.get(kind), agree))
 
+    if rarity is not None:
+        return scores, comparable, _pair_rarity(kinds, osm_idx, overture_idx)
     return scores, comparable
 
 
@@ -568,6 +664,8 @@ def compute_match_scores(
     id_weights: tuple[float, float, float, float] | None = None,
     no_id_weights: tuple[float, float, float, float] | None = None,
     same_domain_websites_comparable: bool = True,
+    options: MatchOptions = MatchOptions(),
+    rarity: dict | None = None,
 ) -> pd.DataFrame:
     """
     Compute composite match scores for all candidate pairs.
@@ -577,7 +675,9 @@ def compute_match_scores(
 
     Returns the candidates DataFrame with added score columns:
     distance_score, name_score, type_score, identifier_score,
-    composite_score.
+    composite_score. With ``options.redistribute_missing_name`` also
+    ``unnamed`` (no names to compare) and ``rank_score``, the composite with a
+    neutral name score, which orders the selection.
     """
     osm_idx = candidates["osm_idx"].to_numpy()
     overture_idx = candidates["overture_idx"].to_numpy()
@@ -606,7 +706,10 @@ def compute_match_scores(
         overture_names, overture_brands,
         osm_idx, overture_idx,
         chunk_size = score_chunk_size,
+        missing_score = np.nan,
     )
+    unnamed = np.isnan(name_score)
+    name_score[unnamed] = 0.5
 
     # C) Type taxonomy score (chunked to limit string arrays)
     type_score = np.empty(n, dtype = np.float64)
@@ -623,11 +726,14 @@ def compute_match_scores(
 
     # D) Identifier score, plus the mask of pairs where the comparison
     #    was actually possible (both sides carry a website or a phone).
-    identifier_score, identifier_comparable = compute_identifier_scores(
-        osm_websites, osm_phones, osm_wikidata,
-        overture_websites, overture_phones, overture_wikidata,
-        osm_idx, overture_idx,
-        same_domain_websites_comparable = same_domain_websites_comparable,
+    identifier_score, identifier_comparable, *identifier_weight_share = (
+        compute_identifier_scores(
+            osm_websites, osm_phones, osm_wikidata,
+            overture_websites, overture_phones, overture_wikidata,
+            osm_idx, overture_idx,
+            same_domain_websites_comparable = same_domain_websites_comparable,
+            rarity = rarity,
+        )
     )
 
     # Per-pair weights. Identifier evidence is decisive when present but
@@ -658,6 +764,27 @@ def compute_match_scores(
             + w_name * name_score
             + w_type * type_score
             + w_id * identifier_score
+        )
+
+    if identifier_weight_share:
+        # Between the two weight sets: a unique value counts in full, a value on
+        # thousands of places leaves the score almost as if there were none.
+        share = identifier_weight_share[0]
+        without = (
+            no_id_weights[0] * distance_score + no_id_weights[1] * name_score
+            + no_id_weights[2] * type_score
+        ) / sum(no_id_weights[:3])
+        composite = np.where(
+            identifier_comparable, share * composite + (1.0 - share) * without,
+            composite,
+        )
+
+    if options.redistribute_missing_name:
+        candidates["rank_score"] = composite
+        candidates["unnamed"] = unnamed
+        w_name = np.where(identifier_comparable, id_weights[1], no_id_weights[1])
+        composite = np.where(
+            unnamed, (composite - w_name * 0.5) / (1.0 - w_name), composite,
         )
 
     # Mutate in place to avoid copying the full DataFrame
@@ -691,6 +818,7 @@ def select_best_matches(
     min_score: float = 0.67,
     osm_order: np.ndarray | None = None,
     overture_order: np.ndarray | None = None,
+    min_score_unnamed: float | None = None,
 ) -> pd.DataFrame:
     """
     Greedy one-to-one matching above a minimum composite score.
@@ -703,10 +831,17 @@ def select_best_matches(
     been assigned yet. The full sort key makes ties independent of
     input row order, which changes from release to release.
 
+    When ``scored`` has ``unnamed`` and ``rank_score`` columns
+    (``MatchOptions.redistribute_missing_name``), unnamed pairs use
+    ``min_score_unnamed`` and all pairs are ordered by ``rank_score``.
+
     Returns:
         DataFrame of selected matches with all score columns.
     """
-    above = scored[scored["composite_score"] >= min_score].copy()
+    limit = min_score
+    if min_score_unnamed is not None and "unnamed" in scored.columns:
+        limit = np.where(scored["unnamed"], min_score_unnamed, min_score)
+    above = scored[scored["composite_score"] >= limit].copy()
     if above.empty:
         return above
 
@@ -718,7 +853,9 @@ def select_best_matches(
         ov_rank,
         osm_rank,
         above["distance_m"].to_numpy(),
-        -above["composite_score"].to_numpy(),
+        -above[
+            "rank_score" if "rank_score" in above.columns else "composite_score"
+        ].to_numpy(),
     ))
     above = above.iloc[order].reset_index(drop = True)
 
@@ -753,6 +890,9 @@ _MATCH_PART_DTYPES = {
     "type_score": np.float32,
     "identifier_score": np.float32,
     "composite_score": np.float32,
+    # What the selection ranked on; equals composite_score unless
+    # MatchOptions.redistribute_missing_name is on. Dropped by the dedup.
+    "rank_score": np.float32,
     # Position of the OSM POI in source-id order: the cross-chunk dedup's
     # final tie-break. Dropped by the dedup.
     "osm_order": np.int64,
@@ -765,6 +905,114 @@ def _empty_match_part() -> pd.DataFrame:
         {col: np.array([], dtype = dt)
          for col, dt in _MATCH_PART_DTYPES.items()}
     )
+
+
+def whole_name_ratios(names_a, names_b) -> np.ndarray:
+    """0-100 similarity of whole names (``token_sort_ratio``), NaN if one is missing.
+
+    The matcher's own name score is 1.0 when one name contains the other. That suits
+    "Safeway" / "Safeway Pharmacy" spelling variants, but a part is named after its
+    site in just that way ("Target" / "Target Optical").
+    """
+    cache: dict = {}
+
+    def norm(raw):
+        if not isinstance(raw, str):
+            return ""
+        if raw not in cache:
+            cache[raw] = normalise_name(raw)
+        return cache[raw]
+
+    pairs = [(norm(a), norm(b)) for a, b in zip(names_a, names_b)]
+    return np.array(
+        [fuzz.token_sort_ratio(a, b) if a and b else np.nan for a, b in pairs],
+        dtype = float,
+    )
+
+
+@dataclass(frozen = True)
+class _ChunkPairs:
+    """One chunk's arrays, so the outline rules can look up a candidate's sides."""
+
+    outlines: OsmOutlines
+    osm_global_idx: np.ndarray
+    overture_lonlat: np.ndarray
+    osm_names: np.ndarray
+    overture_names: np.ndarray
+    osm_labels: np.ndarray
+    overture_labels: np.ndarray
+
+    def sides(self, candidates: pd.DataFrame, rows: np.ndarray) -> tuple:
+        osm_idx = candidates["osm_idx"].to_numpy()[rows]
+        return osm_idx, candidates["overture_idx"].to_numpy()[rows]
+
+    def outline_of(self, candidates: pd.DataFrame) -> np.ndarray:
+        """Per candidate, the index of its OSM outline, or -1."""
+        return self.outlines.position[
+            self.osm_global_idx[candidates["osm_idx"].to_numpy()]
+        ]
+
+
+def measure_to_outlines(
+    candidates: pd.DataFrame, side: _ChunkPairs, options: MatchOptions,
+    limit_m: np.ndarray,
+) -> pd.DataFrame:
+    """Measure big stores to their outline, then restore the search radius.
+
+    Applies to pairs with an ``outline_labels`` label on both sides and nearly the
+    same whole name, so the counters inside a store (pharmacy, optician, garden
+    centre) stay separate places. The other pairs keep their centroid distance.
+    ``limit_m`` is the search radius per OSM row: the search was widened for large
+    buildings, and pairs beyond their own radius are dropped here.
+    """
+    if candidates.empty:
+        return candidates
+    outline = side.outline_of(candidates)
+    osm_idx, ov_idx = side.sides(candidates, np.arange(len(candidates)))
+    labels = list(options.outline_labels)
+    use = np.flatnonzero(
+        (outline >= 0)
+        & np.isin(side.osm_labels[osm_idx].astype(str), labels)
+        & np.isin(side.overture_labels[ov_idx].astype(str), labels)
+    )
+    ratios = whole_name_ratios(
+        side.osm_names[osm_idx[use]], side.overture_names[ov_idx[use]])
+    use = use[ratios >= options.outline_min_name_ratio]
+    distance = candidates["distance_m"].to_numpy(copy = True)
+    if len(use):
+        distance[use] = side.outlines.distance_m(
+            outline[use], side.overture_lonlat[ov_idx[use]])
+    keep = distance <= limit_m[osm_idx]
+    return candidates.assign(distance_m = distance)[keep].reset_index(drop = True)
+
+
+def drop_site_parts(
+    candidates: pd.DataFrame, side: _ChunkPairs, options: MatchOptions,
+) -> pd.DataFrame:
+    """Drop pairs of a large OSM site and a place of another type inside it whose
+    whole names differ: a hospital and one of its doctors, a university and one of
+    its institutes. Pairs with a missing name are left alone."""
+    if candidates.empty:
+        return candidates
+    outline = side.outline_of(candidates)
+    osm_idx, ov_idx = side.sides(candidates, np.arange(len(candidates)))
+    osm_labels = side.osm_labels[osm_idx].astype(str)
+    rows = np.flatnonzero(
+        (outline >= 0)
+        & np.isin(osm_labels, list(options.site_labels))
+        & (osm_labels != side.overture_labels[ov_idx].astype(str))
+    )
+    rows = rows[side.outlines.area_m2[outline[rows]] >= options.site_min_area_m2]
+    if not len(rows):
+        return candidates
+    inside = side.outlines.distance_m(
+        outline[rows], side.overture_lonlat[ov_idx[rows]]) == 0.0
+    rows = rows[inside]
+    ratios = whole_name_ratios(
+        side.osm_names[osm_idx[rows]], side.overture_names[ov_idx[rows]])
+    drop = np.zeros(len(candidates), dtype = bool)
+    drop[rows[ratios < options.site_min_name_ratio]] = True
+    return candidates[~drop].reset_index(drop = True)
 
 
 def _match_one_chunk(
@@ -803,6 +1051,10 @@ def _match_one_chunk(
     osm_order: np.ndarray | None = None,
     overture_order: np.ndarray | None = None,
     same_domain_websites_comparable: bool = True,
+    options: MatchOptions = MatchOptions(),
+    outlines: OsmOutlines | None = None,
+    outline_rows: np.ndarray | None = None,
+    rarity: dict | None = None,
 ) -> pd.DataFrame:
     """
     Run the candidates → score → select sequence for one chunk and
@@ -867,7 +1119,24 @@ def _match_one_chunk(
         chunk_size = chunk_size,
         osm_centroids_rad = osm_rad_sub,
         overture_centroids_rad = ov_rad_sub,
+        osm_extent_m = (
+            outlines.row_extent_m(
+                outline_rows, options.outline_max_extent_m,
+            )[osm_global_idx]
+            if outline_rows is not None else None
+        ),
     )
+    if options.needs_outlines:
+        side = _ChunkPairs(
+            outlines, osm_global_idx, overture_centroids_lonlat[ov_global_idx],
+            osm_names_sub, ov_names_sub, osm_labels_sub, ov_labels_sub,
+        )
+        if options.outline_labels:
+            candidates = measure_to_outlines(
+                candidates, side, options, np.minimum(osm_radii_sub, max_radius_m),
+            )
+        if options.refuse_site_parts:
+            candidates = drop_site_parts(candidates, side, options)
     if candidates.empty:
         return _empty_match_part()
 
@@ -897,6 +1166,11 @@ def _match_one_chunk(
         no_id_weights = no_id_weights,
         identifier_weight = identifier_weight,
         same_domain_websites_comparable = same_domain_websites_comparable,
+        options = options,
+        rarity = {
+            kind: (pair[0][osm_global_idx], pair[1][ov_global_idx])
+            for kind, pair in rarity.items() if pair is not None
+        } if rarity is not None else None,
     )
 
     local_matches = select_best_matches(
@@ -907,6 +1181,10 @@ def _match_one_chunk(
         overture_order = (
             overture_order[ov_global_idx]
             if overture_order is not None else None
+        ),
+        min_score_unnamed = (
+            options.min_match_score_unnamed
+            if options.redistribute_missing_name else None
         ),
     )
     if local_matches.empty:
@@ -949,6 +1227,10 @@ def _match_one_chunk(
             "composite_score": local_matches["composite_score"]
             .to_numpy()[keep]
             .astype(np.float32),
+            "rank_score": local_matches[
+                "rank_score" if "rank_score" in local_matches.columns
+                else "composite_score"
+            ].to_numpy()[keep].astype(np.float32),
         }
     )
     return result
@@ -962,7 +1244,7 @@ def _dedup_chunk_parquets(
     Stream-dedup chunk match parquets via DuckDB.
 
     Scans every ``chunk_*.parquet`` under ``checkpoint_dir``, ranks
-    rows by ``(composite_score DESC, distance_m ASC, osm_order ASC)``
+    rows by ``(rank_score DESC, distance_m ASC, osm_order ASC)``
     within each ``overture_idx``, and returns the top row per group.
     Uses a bounded DuckDB memory limit so spilling is preferred over
     OOMing — much cheaper than pandas concat + sort + drop_duplicates
@@ -993,7 +1275,7 @@ def _dedup_chunk_parquets(
                 SELECT *,
                     ROW_NUMBER() OVER (
                         PARTITION BY overture_idx
-                        ORDER BY composite_score DESC,
+                        ORDER BY rank_score DESC,
                                  distance_m ASC,
                                  osm_order ASC
                     ) AS _rn
@@ -1010,6 +1292,21 @@ def _dedup_chunk_parquets(
         if col in deduped.columns:
             deduped[col] = deduped[col].astype(dt)
     return deduped
+
+
+def _check_checkpoint_settings(checkpoint_dir: Path, settings: dict) -> None:
+    """Record the matching settings beside the chunk files, and refuse to resume from
+    chunks made with others: they would mix two rule sets without a sign."""
+    path = checkpoint_dir / "settings.json"
+    current = json.loads(json.dumps(settings))
+    if any(checkpoint_dir.glob("chunk_*.parquet")):
+        used = json.loads(path.read_text()) if path.exists() else None
+        if used != current:
+            raise ValueError(
+                f"{checkpoint_dir} holds matches made with other settings "
+                f"({used or 'not recorded'}). Delete the folder and run again."
+            )
+    path.write_text(json.dumps(current, indent = 2))
 
 
 def find_and_score_matches_chunked(
@@ -1050,6 +1347,8 @@ def find_and_score_matches_chunked(
     osm_order: np.ndarray | None = None,
     overture_order: np.ndarray | None = None,
     same_domain_websites_comparable: bool = True,
+    options: MatchOptions = MatchOptions(),
+    outlines: OsmOutlines | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """
     Spatially chunked matching driver.
@@ -1085,6 +1384,9 @@ def find_and_score_matches_chunked(
     so a tie resolves the same way whatever the input row order; row
     indices are used when they are omitted.
 
+    ``options`` turns on the optional rules; ``outlines``
+    (``build_osm_outlines`` over the OSM geometries) is needed for two of them.
+
     Returns:
         ``(matches, summary)`` where ``matches`` has the
         ``_MATCH_PART_DTYPES`` schema (less ``osm_order``) and ``summary`` is a dict of
@@ -1093,6 +1395,21 @@ def find_and_score_matches_chunked(
         ``n_overture_dedup_drops``, plus the ``osm_primary`` /
         ``overture_primary`` arrays the chunked merge needs.
     """
+    if options.needs_outlines and outlines is None:
+        raise ValueError("These match options need `outlines`.")
+    outline_rows = (
+        np.isin(osm_shared_labels.astype(str), list(options.outline_labels))
+        if options.outline_labels else None
+    )
+    rarity = {
+        kind: identifier_rarity(osm_arr, ov_arr)
+        for kind, osm_arr, ov_arr in (
+            ("website", osm_websites, overture_websites),
+            ("phone", osm_phones, overture_phones),
+            ("wikidata", osm_wikidata, overture_wikidata),
+        )
+    } if options.weigh_identifiers_by_rarity else None
+
     # Centroids computed once, reused for chunking + BallTree queries
     if osm_centroids_lonlat is None:
         if osm_geom is None:
@@ -1131,7 +1448,9 @@ def find_and_score_matches_chunked(
         osm_centroids_lonlat = osm_centroids_lonlat,
         overture_centroids_lonlat = overture_centroids_lonlat,
         chunk_target_pois = chunk_target_pois,
-        buffer_m = max_radius_m,
+        buffer_m = max_radius_m + (
+            options.outline_max_extent_m if outline_rows is not None else 0.0
+        ),
     )
 
     osm_primary = assign_primary_chunk(
@@ -1165,6 +1484,13 @@ def find_and_score_matches_chunked(
     else:
         checkpoint_dir = Path(checkpoint_dir)
         checkpoint_dir.mkdir(parents = True, exist_ok = True)
+
+    _check_checkpoint_settings(checkpoint_dir, {
+        "options": repr(options), "id_weights": id_weights,
+        "no_id_weights": no_id_weights, "min_match_score": min_match_score,
+        "max_radius_m": max_radius_m, "chunk_target_pois": chunk_target_pois,
+        "same_domain_websites_comparable": same_domain_websites_comparable,
+    })
 
     try:
         cumulative_matches = 0
@@ -1219,6 +1545,10 @@ def find_and_score_matches_chunked(
                     osm_order = osm_order,
                     overture_order = overture_order,
                     same_domain_websites_comparable = same_domain_websites_comparable,
+                    options = options,
+                    outlines = outlines,
+                    outline_rows = outline_rows,
+                    rarity = rarity,
                 )
                 part.to_parquet(part_path, compression = "zstd")
                 cumulative_matches += len(part)
@@ -1245,9 +1575,7 @@ def find_and_score_matches_chunked(
         )
     finally:
         if cleanup_checkpoint:
-            for p in checkpoint_dir.glob("chunk_*.parquet"):
-                p.unlink()
-            checkpoint_dir.rmdir()
+            shutil.rmtree(checkpoint_dir)
 
     n_overture_dedup_drops = (
         cumulative_matches - len(global_matches)

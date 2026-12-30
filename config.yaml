@@ -546,6 +546,32 @@ conflation:
   # 855-955-2534 in Overture) is blanked before scoring, so it is neither
   # agreement nor disagreement. null disables.
   identifier_max_phone_holders: 25
+  # Optional matching rules, all OFF. Turn them on one at a time, each after its
+  # precision sample (scripts/conflation/compare_match_options.py lists the pairs a
+  # rule changes; the pass rule is in .claude/docs/match-scoring.md).
+  match_options:
+    # #68: a pair with no name to compare gives the name weight to its other parts,
+    # and needs min_match_score_unnamed. Without an identifier, 0.8333 on the new
+    # scale is 0.70 on the old one, so the same pairs match with a higher score.
+    redistribute_missing_name: false
+    min_match_score_unnamed: 0.8333
+    # #69: when a website, phone or brand id agrees, weigh it by
+    # 1 / (1 + log10(places sharing it)). Disagreements keep their full weight.
+    weigh_identifiers_by_rarity: false
+    # #57: measure large buildings to the outline instead of the centre, for pairs
+    # with one of these labels on both sides and whole names at least
+    # outline_min_name_ratio alike (0-100, token_sort_ratio on normalised names).
+    # Empty = off; the intended value is big_box.labels.
+    outline_labels: []
+    outline_min_name_ratio: 80
+    outline_max_extent_m: 250
+    # #56: refuse a pair of different labels when the Overture point lies inside an
+    # OSM area with one of site_labels, of at least site_min_area_m2, and the whole
+    # names are less than site_min_name_ratio alike.
+    refuse_site_parts: false
+    site_labels: ["Hospital", "University", "School", "Hotel", "Campground"]
+    site_min_area_m2: 10000
+    site_min_name_ratio: 60
   # Big stores for the duplicate count in run_summary.md (#57). Specialty Store is
   # here because OSM's shop=doityourself (Lowe's, Home Depot) gets that label, whose
   # 50 m search radius often ends inside the building.
