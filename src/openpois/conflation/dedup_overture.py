@@ -41,6 +41,7 @@ from pathlib import Path
 import duckdb
 import numpy as np
 import pandas as pd
+import pyarrow as pa
 import pyarrow.parquet as pq
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import connected_components
@@ -463,6 +464,8 @@ def pick_cluster_winners(
     components: np.ndarray,
     confidence: np.ndarray,
     completeness: np.ndarray,
+    incumbent: np.ndarray | None = None,
+    incumbent_margin: float = 0.0,
 ) -> np.ndarray:
     """
     Return a boolean ``no_conflate`` array parallel to ``components``.
@@ -471,7 +474,13 @@ def pick_cluster_winners(
     winner by ``(confidence DESC, completeness DESC, node_idx ASC)``
     and mark every other member ``no_conflate = True``. Singleton
     components are untouched.
+
+    ``incumbent`` flags the records the last release published. Each gets
+    ``incumbent_margin`` added to its confidence for this choice only, so a
+    published record stays until another is better by more than that.
     """
+    if incumbent is not None and incumbent_margin:
+        confidence = confidence + incumbent_margin * incumbent
     n = len(components)
     no_conflate = np.zeros(n, dtype = bool)
     if n == 0:
@@ -514,6 +523,53 @@ def pick_cluster_winners(
 # -----------------------------------------------------------------
 
 
+def published_last_time(
+    overture_ids: np.ndarray,
+    components: np.ndarray,
+    prior_conflated: Path | str | None,
+    memory_limit: str = "4GB",
+) -> np.ndarray | None:
+    """Flag the clustered records whose id the prior release published.
+
+    Only records in clusters of two or more are looked up. None when there is no
+    prior release file.
+    """
+    if prior_conflated is None or not Path(prior_conflated).exists():
+        return None
+    clustered = np.flatnonzero(np.bincount(components)[components] >= 2)
+    out = np.zeros(len(components), dtype = bool)
+    con = duckdb.connect()
+    try:
+        con.execute(f"SET memory_limit = '{memory_limit}'")
+        ids = pa.table({
+            "row": clustered,
+            "overture_id": pa.array(
+                [str(v) for v in overture_ids[clustered]], type = pa.string()),
+        })
+        con.register("ids", ids)
+        rows = con.execute(f"""
+            SELECT row FROM ids SEMI JOIN (
+                SELECT overture_id FROM read_parquet('{Path(prior_conflated)}')
+                WHERE overture_id IS NOT NULL
+            ) p USING (overture_id)
+        """).fetchnumpy()["row"]
+    finally:
+        con.close()
+    out[np.asarray(rows, dtype = np.int64)] = True
+    return out
+
+
+def count_switches(
+    components: np.ndarray, no_conflate: np.ndarray, incumbent: np.ndarray,
+) -> int:
+    """Clusters that had a published record and are now shown by another one."""
+    had = np.zeros(int(components.max()) + 1, dtype = bool)
+    had[components[incumbent]] = True
+    keeps = np.zeros_like(had)
+    keeps[components[incumbent & ~no_conflate]] = True
+    return int((had & ~keeps).sum())
+
+
 def mark_no_conflate(
     overture_gdf,
     shared_labels: np.ndarray,
@@ -525,6 +581,8 @@ def mark_no_conflate(
     chunk_size: int = 500_000,
     checkpoint_dir: Path | None = None,
     duckdb_memory_limit: str = "4GB",
+    prior_conflated: Path | str | None = None,
+    incumbent_margin: float = 0.0,
 ) -> tuple[np.ndarray, np.ndarray, pd.DataFrame, dict]:
     """
     Mark Overture POIs as duplicates via self-matching.
@@ -539,6 +597,10 @@ def mark_no_conflate(
         - ``pairs``: scored self-match pairs at or above
           ``min_match_score`` with a ``component_id`` column.
         - ``summary``: dict with chunking / cluster counters.
+
+    ``prior_conflated`` is the previous release's conflated parquet. With it,
+    ``summary["n_switched"]`` counts the clusters shown by another record than
+    last time, and ``incumbent_margin`` favours the published one.
     """
     n = len(overture_gdf)
     if n == 0:
@@ -611,10 +673,22 @@ def mark_no_conflate(
     confidence = _coerce_confidence(overture_gdf)
     completeness = _completeness_score(overture_gdf)
 
+    incumbent = published_last_time(
+        overture_gdf["overture_id"].to_numpy(), components, prior_conflated,
+        duckdb_memory_limit,
+    ) if "overture_id" in overture_gdf.columns else None
     no_conflate = pick_cluster_winners(
-        components, confidence, completeness,
+        components, confidence, completeness, incumbent, incumbent_margin,
     )
     n_dropped = int(no_conflate.sum())
+    n_switched = None
+    if incumbent is not None:
+        n_switched = count_switches(components, no_conflate, incumbent)
+        print(
+            f"  {int(incumbent.sum()):,} clustered records were published last "
+            f"time; {n_switched:,} clusters now show another record "
+            f"(margin for the published one: {incumbent_margin})."
+        )
 
     # Attach component ids to pairs for the audit artefact.
     pairs = pairs.copy()
@@ -643,5 +717,7 @@ def mark_no_conflate(
         "n_clusters": int(len(unique_comps)),
         "n_multi_clusters": int(len(multi)),
         "n_dropped": n_dropped,
+        "n_switched": n_switched,
+        "incumbent_margin": incumbent_margin,
     }
     return no_conflate, components, pairs, summary

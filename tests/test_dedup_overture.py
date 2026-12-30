@@ -10,7 +10,9 @@ from openpois.conflation.dedup_overture import (
     cluster_pairs_to_components,
     find_self_matches_chunked,
     mark_no_conflate,
+    count_switches,
     pick_cluster_winners,
+    published_last_time,
 )
 
 
@@ -264,3 +266,31 @@ class TestMarkNoConflate:
         )
         assert not no_conflate.any()
         assert summary["n_dropped"] == 0
+
+
+class TestKeepPublishedRecord:
+    """#62: the record the last release published stays unless clearly beaten."""
+
+    comps = np.array([0, 0, 1, 1, 2])
+    conf = np.array([0.80, 0.83, 0.80, 0.90, 0.5], dtype = np.float32)
+    full = np.zeros(5, dtype = np.int8)
+    published = np.array([True, False, True, False, True])
+
+    def test_margin_decides(self):
+        off = pick_cluster_winners(self.comps, self.conf, self.full, self.published)
+        assert off.tolist() == [True, False, True, False, False]
+        on = pick_cluster_winners(
+            self.comps, self.conf, self.full, self.published, 0.05)
+        # 0.03 better is not enough to replace it; 0.10 better is.
+        assert on.tolist() == [False, True, True, False, False]
+        assert count_switches(self.comps, off, self.published) == 2
+        assert count_switches(self.comps, on, self.published) == 1
+
+    def test_published_ids_come_from_the_prior_file(self, tmp_path):
+        prior = tmp_path / "conflated.parquet"
+        pd.DataFrame({"overture_id": ["a", None, "e"]}).to_parquet(prior)
+        ids = np.array(["a", "b", "c", "d", "e"], dtype = object)
+        got = published_last_time(ids, self.comps, prior)
+        # "e" is alone in its cluster, so it is not looked up.
+        assert got.tolist() == [True, False, False, False, False]
+        assert published_last_time(ids, self.comps, tmp_path / "none") is None

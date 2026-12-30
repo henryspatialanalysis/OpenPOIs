@@ -140,6 +140,28 @@ def id_stats_table(version: str) -> pd.DataFrame | None:
     return table.reset_index(names = "count")
 
 
+def dedup_lines(version: str) -> list[str]:
+    """How many places show another Overture record than in the last release."""
+    path = (
+        config.get_dir_path("conflation").parent / version
+        / "overture_dedup_stats.json"
+    )
+    if not path.exists():
+        return []
+    stats = json.loads(path.read_text())
+    switched = stats.get("n_switched")
+    return [
+        "## Overture duplicates", "",
+        f"{stats['n_dropped']:,} records dropped from {stats['n_multi_clusters']:,} "
+        "groups. "
+        + ("Switched records were not counted: no prior release file."
+           if switched is None else
+           f"{switched:,} groups show another record than in the last release "
+           f"(margin for the published one: {stats['incumbent_margin']})."),
+        "",
+    ]
+
+
 def overrides_table(version: str) -> pd.DataFrame | None:
     """Each manual override and whether it found its place, when the
     apply_manual_overrides stage left ``manual_overrides_status.csv``."""
@@ -204,6 +226,7 @@ def main() -> None:
             "",
         ]
 
+    out += dedup_lines(version)
 
     overrides = overrides_table(version)
     if overrides is None:

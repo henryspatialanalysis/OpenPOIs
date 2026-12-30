@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import gc
+import json
 import shutil
 import time
 from pathlib import Path
@@ -188,6 +189,17 @@ DEDUP_CHUNK_TARGET = int(
 )
 DEDUP_DUCKDB_MEM = str(
     DEDUP_CFG.get("duckdb_memory_limit", "4GB")
+)
+
+# Favour the record the last release published (#62). The count of switched
+# records needs the prior release's file and is reported either way.
+DEDUP_KEEP = DEDUP_CFG.get("keep_published_record") or {}
+DEDUP_INCUMBENT_MARGIN = (
+    float(DEDUP_KEEP.get("margin", 0.05)) if DEDUP_KEEP.get("enabled") else 0.0
+)
+PRIOR_CONFLATED_PATH = (
+    config.get_dir_path("id_registry")
+    / config.get("directories", "conflation", "files", "conflated")
 )
 
 OSM_DEDUP_CFG = config.get(
@@ -509,6 +521,16 @@ if __name__ == "__main__":
                 f"missing columns {stale} — it was written by an "
                 f"older run. Delete it and re-run to regenerate."
             )
+        # The spill records which duplicate won, so it only fits the same setting.
+        stats_path = conflation_dir / "overture_dedup_stats.json"
+        if stats_path.exists() and not args.test:
+            used = json.loads(stats_path.read_text()).get("incumbent_margin")
+            if used != DEDUP_INCUMBENT_MARGIN:
+                raise ValueError(
+                    f"{post_dedup_resume_path} was made with keep_published_record "
+                    f"margin {used}, the config now gives {DEDUP_INCUMBENT_MARGIN}. "
+                    "Delete it and re-run the dedup."
+                )
         # The spill is what the dedup kept, so the audit must hold the rest.
         n_kept = pq.ParquetFile(post_dedup_resume_path).metadata.num_rows
         n_dropped = len(overture_gdf) - n_kept
@@ -560,7 +582,18 @@ if __name__ == "__main__":
             chunk_size = CHUNK_SIZE,
             checkpoint_dir = dedup_checkpoint_dir,
             duckdb_memory_limit = DEDUP_DUCKDB_MEM,
+            prior_conflated = PRIOR_CONFLATED_PATH,
+            incumbent_margin = DEDUP_INCUMBENT_MARGIN,
         )
+        if dedup_summary.get("n_switched") is None:
+            print(
+                f"  No prior release at {PRIOR_CONFLATED_PATH}: switched records "
+                "not counted, and none favoured."
+            )
+        if not args.test:
+            (conflation_dir / "overture_dedup_stats.json").write_text(
+                json.dumps(dedup_summary, indent = 2)
+            )
         log_rss(
             f"after Overture dedup "
             f"({dedup_summary['n_dropped']:,} marked)"

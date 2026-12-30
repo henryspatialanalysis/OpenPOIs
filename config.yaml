@@ -604,6 +604,13 @@ conflation:
     max_radius_m: 100
     chunk_target_pois: 200_000
     duckdb_memory_limit: "4GB"
+    # When Overture lists a place more than once, keep showing the record the last
+    # release (versions.id_registry) published, unless another one's confidence is
+    # higher by more than `margin` (#62). Off = the highest confidence wins. The
+    # number of switched records is in run_summary.md either way.
+    keep_published_record:
+      enabled: false
+      margin: 0.05
   # OSM-internal same-brand dedup (dedup_osm_brand.py), run on the merged rows
   # before assign_stable_ids.py. Absorbs an OSM-only row into a kept row of the
   # same shared_label within radius_m whose brand key (brand else name, generic
