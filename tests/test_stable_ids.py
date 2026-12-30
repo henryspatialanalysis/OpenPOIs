@@ -372,3 +372,106 @@ def test_assign_from_registry_applies_a_release_to_another_copy(tmp_path):
     si.load_release(con, [other])
     with pytest.raises(ValueError, match = "without an id"):
         si.assign_from_registry(con, "20260101")
+
+
+# -----------------------------------------------------------------
+# A point replaced by its building (#63)
+# -----------------------------------------------------------------
+
+_M = 1 / 111_195  # degrees of latitude per metre
+
+
+def _place(path, rows):
+    """Like ``_release``, with a geometry per row: metres north of (40, -100), or
+    (metres north, half width) for a square area."""
+    import shapely
+
+    _release(path, rows)
+    table = pq.read_table(path)
+    shapes = []
+    for r in rows:
+        north, half = r["at"] if isinstance(r["at"], tuple) else (r["at"], 0)
+        y = 40 + north * _M
+        shapes.append(shapely.box(
+            -100 - half * _M, y - half * _M, -100 + half * _M, y + half * _M,
+        ) if half else shapely.Point(-100, y))
+    table = table.append_column(
+        "geometry", pa.array(shapely.to_wkb(shapes).tolist(), pa.binary()))
+    pq.write_table(table, path, row_group_size = 2)
+    return path
+
+
+def _two_releases(tmp_path, before, after, metres = 50):
+    """Ids of ``after``'s rows, the ids they had in ``before``, and the changes."""
+    first = _place(tmp_path / "p1.parquet", before)
+    second = _place(tmp_path / "p2.parquet", after)
+    con = si.connect("1GB")
+    si.load_release(con, [first])
+    si.load_registry(con, None)
+    si.reconcile(con, "20260101")
+    old = dict(con.execute("SELECT rid, unified_id FROM assigned").fetchall())
+    si.write_outputs(con, tmp_path / "reg.parquet", None)
+    con = si.connect("1GB")
+    si.load_release(con, [second])
+    si.load_registry(con, tmp_path / "reg.parquet")
+    si.reconcile(con, "20260201", prior_conflated = first, link_merged_m = metres)
+    new = dict(con.execute("SELECT rid, unified_id FROM assigned").fetchall())
+    changes = con.execute("SELECT old_id, new_id, change FROM changes").fetchall()
+    return old, new, changes, con
+
+
+_NODE = {"osm": "n1", "osm_name": "Joe's Diner", "at": 0}
+_OTHER = {"osm": "n5", "osm_name": "Elsewhere", "at": 9_000}
+
+
+def test_building_takes_over_the_id_of_its_point(tmp_path):
+    old, new, changes, con = _two_releases(
+        tmp_path, [_NODE, _OTHER],
+        [_OTHER, {"osm": "w7", "osm_name": "JOE'S Diner", "at": (70, 40)}],
+    )
+    # 70 m from the centre, but 30 m from the wall.
+    assert new[1] == old[0]
+    assert (old[0], old[0], "element_merged") in changes
+    assert not any(c[2] in ("minted", "retired") for c in changes)
+    # Next month the building's own key carries the id.
+    assert con.execute(
+        "SELECT unified_id FROM new_reg WHERE source_key = 'osm:w7'"
+    ).fetchone()[0] == old[0]
+
+
+@pytest.mark.parametrize("after, why", [
+    ([{"osm": "w7", "osm_name": "Joe's Diner", "at": (120, 10)}], "too far"),
+    ([{"osm": "w7", "osm_name": "Ann's Diner", "at": (10, 10)}], "other name"),
+    ([{"osm": "n7", "osm_name": "Joe's Diner", "at": 10}], "not an area"),
+    ([{"osm": "w7", "osm_name": "Joe's Diner", "at": (10, 10)},
+      {"osm": "w8", "osm_name": "Joe's Diner", "at": (-30, 10)}], "two candidates"),
+    ([_NODE, {"osm": "w7", "osm_name": "Joe's Diner", "at": (10, 10)}],
+     "the point is still there"),
+])
+def test_no_link_when_in_doubt(tmp_path, after, why):
+    old, new, changes, _ = _two_releases(tmp_path, [_NODE, _OTHER], [_OTHER] + after)
+    assert not any(c[2] == "element_merged" for c in changes), why
+    fresh = [new[i] for i, r in enumerate([_OTHER] + after) if r["osm"] != "n1"][1:]
+    assert old[0] not in fresh, why
+
+
+def test_two_points_for_one_building_get_no_link(tmp_path):
+    twin = {**_NODE, "osm": "n2", "at": 5}
+    _, _, changes, _ = _two_releases(
+        tmp_path, [_NODE, twin, _OTHER],
+        [_OTHER, {"osm": "w7", "osm_name": "Joe's Diner", "at": (0, 10)}],
+    )
+    assert not any(c[2] == "element_merged" for c in changes)
+
+
+def test_link_is_off_without_a_distance_or_a_prior_file(tmp_path, capsys):
+    building = {"osm": "w7", "osm_name": "Joe's Diner", "at": (0, 10)}
+    *_, changes, _ = _two_releases(
+        tmp_path, [_NODE, _OTHER], [_OTHER, building], metres = 0)
+    assert not any(c[2] == "element_merged" for c in changes)
+    con = si.connect("1GB")
+    si.load_release(con, [tmp_path / "p2.parquet"])
+    si.load_registry(con, tmp_path / "reg.parquet")
+    si.reconcile(con, "20260201", link_merged_m = 50,
+                 prior_conflated = tmp_path / "missing.parquet")
+    assert "WARNING" in capsys.readouterr().out

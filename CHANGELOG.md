@@ -9,6 +9,10 @@ Code changes for the next release. No data has been published with them yet.
   not the calibrated probability called `conf_mean` in the conflated dataset. The next
   release has both names; the one after drops `conf_mean`, `conf_lower` and `conf_upper`
   from `osm-parquet/`.
+- **Ids survive when a mapper replaces a point by its building.** The new area takes over
+  the id if it has the same name, lies within 50 m, and is the only candidate.
+  `id_changes.parquet` has the new type `element_merged`. Between 2026-11-24-v0 and
+  2026-12-17-v0 this would have kept 338 ids.
 - **Recycling centres** (`amenity=recycling` with `recycling_type=centre`) are included
   under Other Amenity. Containers stay out.
 - **Optional matching rules, all off** (`conflation.match_options`): big stores measured to

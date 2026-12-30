@@ -99,7 +99,11 @@ def main() -> None:
         osm_dedup if (osm_dedup.exists() and not args.test) else None,
     )
     print(f"  {n_rows:,} rows, {n_alias:,} dedup alias pairs")
-    stats = si.reconcile(con, release, guard_threshold = guard, prefix = prefix)
+    stats = si.reconcile(
+        con, release, guard_threshold = guard, prefix = prefix,
+        prior_conflated = prior.with_name(conflated.name) if prior else None,
+        link_merged_m = float(settings.get("link_merged_elements_m", 0)),
+    )
     print(si.format_stats(stats))
 
     si.rewrite_unified_id(con, target, target)

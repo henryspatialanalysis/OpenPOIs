@@ -26,7 +26,11 @@ Each release, every conflated row looks up the ids of its source keys:
 3. **Greedy one-to-one.** Edges are taken in rank order; each id goes to at
    most one row and each row takes at most one id. So a merge keeps the
    OSM-side id, and a split keeps the id on the OSM side.
-4. **Minting.** Rows left without an id get ``<prefix>`` + 16 base32
+4. **Merged elements.** An OSM-only point that disappeared passes its id to a new
+   OSM way or relation with the same name close by, when each is the other's only
+   candidate: mappers often replace a shop's point by its building. This is the one
+   link by position and name, so it comes last and needs the prior release's file.
+5. **Minting.** Rows left without an id get ``<prefix>`` + 16 base32
    characters of ``blake2b(founding key)`` (80 bits), founding key = the OSM
    key if present, else the Overture key. A hash already taken (by any id in
    the registry, including retired ones) is re-salted ``key|1``, ``key|2``...
@@ -47,6 +51,7 @@ from __future__ import annotations
 
 import base64
 import gc
+from collections import Counter
 import hashlib
 import os
 from pathlib import Path
@@ -56,8 +61,10 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+import shapely
 
-from openpois.conflation.ghost_osm import names_match
+from openpois.conflation.ghost_osm import names_match, normalise_name
+from openpois.conflation.outlines import METRES_PER_DEGREE
 
 ID_PREFIX = "opoi_"
 GUARD_THRESHOLD = 70.0
@@ -78,7 +85,7 @@ CHANGES_SCHEMA = pa.schema([
 ])
 CHANGE_TYPES = (
     "minted", "merged_into", "split_from", "retired", "revived",
-    "renamed_guard",
+    "renamed_guard", "element_merged",
 )
 
 # Edge kinds, in precedence order.
@@ -359,6 +366,113 @@ def _assign(con: duckdb.DuckDBPyConnection) -> dict:
     return {"n_contested_edges": len(contested)}
 
 
+def _geometries_at(path: Path | str, rows: list[int]) -> list:
+    """Shapely geometries of the given file rows, reading only their row groups."""
+    parquet_file = pq.ParquetFile(str(path))
+    wanted = np.asarray(rows, dtype = np.int64)
+    out: list = [None] * len(rows)
+    offset = 0
+    for group in range(parquet_file.num_row_groups):
+        n = parquet_file.metadata.row_group(group).num_rows
+        hits = np.flatnonzero((wanted >= offset) & (wanted < offset + n))
+        if len(hits):
+            column = parquet_file.read_row_group(group, columns = ["geometry"])[0]
+            for hit in hits:
+                value = column[int(wanted[hit] - offset)].as_py()
+                out[hit] = shapely.from_wkb(value) if value is not None else None
+        offset += n
+    return out
+
+
+def _distance_m(point, area) -> float:
+    """Metres from a lon/lat point to an area; 0 inside it."""
+    lon, lat = shapely.get_x(point), shapely.get_y(point)
+    scale = np.array([np.cos(np.deg2rad(lat)), 1.0]) * METRES_PER_DEGREE
+    local = shapely.transform(area, lambda xy: (xy - [lon, lat]) * scale)
+    return float(shapely.distance(local, shapely.Point(0.0, 0.0)))
+
+
+def _link_merged_elements(
+    con: duckdb.DuckDBPyConnection,
+    prior_conflated: Path | str | None,
+    max_distance_m: float,
+) -> int:
+    """Pass ids from vanished OSM-only points to the new OSM areas that replace them.
+
+    Adds the links to ``assigned`` and to table ``merged_links``. The pair needs the
+    same normalised name and a distance of at most ``max_distance_m``, and must be the
+    only such pair for both the id and the row.
+    """
+    con.execute(
+        "CREATE OR REPLACE TABLE merged_links (rid BIGINT, unified_id VARCHAR)")
+    if not max_distance_m or prior_conflated is None:
+        return 0
+    if not Path(prior_conflated).exists():
+        print(f"  WARNING: no prior release at {prior_conflated}; points merged "
+              "into buildings get new ids.")
+        return 0
+    gone = con.execute("""
+        WITH prev AS (SELECT max(last_release) AS r FROM reg)
+        SELECT unified_id, max(source_key) AS osm_key, max(last_name) AS name
+        FROM reg, prev
+        WHERE source_key IS NOT NULL AND last_release = prev.r
+          AND unified_id NOT IN (SELECT unified_id FROM best)
+          AND unified_id NOT IN (SELECT unified_id FROM blocked)
+        GROUP BY unified_id
+        HAVING count(*) = 1 AND osm_key LIKE 'osm:n%' AND coalesce(name, '') <> ''
+        ORDER BY unified_id
+    """).fetchall()
+    fresh = con.execute("""
+        SELECT rid, filename, file_row_number, osm_name FROM cur
+        WHERE (osm_key LIKE 'osm:w%' OR osm_key LIKE 'osm:r%')
+          AND coalesce(osm_name, '') <> ''
+          AND rid NOT IN (SELECT rid FROM best)
+          AND rid NOT IN (SELECT rid FROM blocked)
+        ORDER BY rid
+    """).fetchall()
+    fresh_by_name: dict[str, list] = {}
+    for row in fresh:
+        fresh_by_name.setdefault(normalise_name(row[3]), []).append(row)
+    fresh_by_name.pop("", None)
+    gone = [g for g in gone if normalise_name(g[2]) in fresh_by_name]
+    if not gone:
+        return 0
+    con.register("gone_arrow", pa.table({"osm_key": [g[1] for g in gone]}))
+    row_of = dict(con.execute(f"""
+        SELECT g.osm_key, p.file_row_number FROM gone_arrow g JOIN (
+            SELECT {osm_key_sql()} AS osm_key, file_row_number
+            FROM read_parquet('{Path(prior_conflated)}', file_row_number = true)
+        ) p USING (osm_key)
+    """).fetchall())
+    con.unregister("gone_arrow")
+    gone = [g for g in gone if g[1] in row_of]
+    points = _geometries_at(prior_conflated, [row_of[g[1]] for g in gone])
+
+    needed = {n for g in gone for n in [normalise_name(g[2])]}
+    areas: dict[int, object] = {}
+    by_file: dict[str, list] = {}
+    for name in needed:
+        for rid, filename, number, _ in fresh_by_name[name]:
+            by_file.setdefault(filename, []).append((rid, number))
+    for filename, rows in by_file.items():
+        found = _geometries_at(filename, [n for _, n in rows])
+        areas.update({rid: area for (rid, _), area in zip(rows, found)})
+
+    pairs = [
+        (rid, unified_id)
+        for (unified_id, _, name), point in zip(gone, points)
+        for rid, *_ in fresh_by_name[normalise_name(name)]
+        if point is not None and areas[rid] is not None
+        and _distance_m(point, areas[rid]) <= max_distance_m
+    ]
+    n_row, n_id = Counter(p[0] for p in pairs), Counter(p[1] for p in pairs)
+    links = [p for p in pairs if n_row[p[0]] == 1 and n_id[p[1]] == 1]
+    if links:
+        con.executemany("INSERT INTO merged_links VALUES (?, ?)", links)
+        con.execute("INSERT INTO assigned SELECT * FROM merged_links")
+    return len(links)
+
+
 def _mint(con: duckdb.DuckDBPyConnection, prefix: str) -> int:
     """Mint ids for rows without one and add them to ``assigned`` (with a
     ``minted`` flag in table ``minted``)."""
@@ -522,6 +636,8 @@ def _record_changes(con: duckdb.DuckDBPyConnection, release: str) -> None:
         SELECT n.unified_id, n.unified_id, 'revived' FROM now_ids n
         WHERE n.unified_id IN (SELECT unified_id FROM reg)
           AND n.unified_id NOT IN (SELECT unified_id FROM prev_live)
+        UNION ALL
+        SELECT unified_id, unified_id, 'element_merged' FROM merged_links
     """)
     con.execute(f"""
         CREATE OR REPLACE TABLE changes AS
@@ -536,6 +652,8 @@ def reconcile(
     release: str,
     guard_threshold: float = GUARD_THRESHOLD,
     prefix: str = ID_PREFIX,
+    prior_conflated: Path | str | None = None,
+    link_merged_m: float = 0.0,
 ) -> dict:
     """Assign ids to table ``cur`` from table ``reg`` (and ``aliases``).
 
@@ -543,6 +661,9 @@ def reconcile(
     first. Leaves tables ``assigned`` (``rid, unified_id``), ``new_reg``
     and ``changes``, and returns a stats dict. ``release`` must sort after
     every ``last_release`` in the registry.
+
+    ``prior_conflated`` (the prior release's single conflated parquet) and
+    ``link_merged_m`` > 0 turn on the link from vanished points to new areas.
     """
     for table in ("cur", "reg"):
         con.execute(f"SELECT 1 FROM {table} LIMIT 0")
@@ -560,6 +681,7 @@ def reconcile(
     _build_edges(con)
     n_blocked = _apply_guard(con, guard_threshold)
     stats = _assign(con)
+    _link_merged_elements(con, prior_conflated, link_merged_m)
     n_minted = _mint(con, prefix)
     _update_registry(con, release)
     _record_changes(con, release)

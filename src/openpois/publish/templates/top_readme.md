@@ -78,7 +78,7 @@ Each release carries, under `ids/`:
 | File | Contents |
 |---|---|
 | `id_registry.parquet` | Every source key seen so far (`osm:n123`, `osm:w123`, `osm:r123`, `ovt:<GERS id>`) and the `unified_id` it last belonged to |
-| `id_changes.parquet` | `old_id`, `new_id`, `change`: ids `minted` for new places, `merged_into` another id when two places became one, `split_from` an id when one place became two, `retired` when a place disappeared, `revived` when it returned, and `renamed_guard` when an OSM element was retagged as a different business |
+| `id_changes.parquet` | `old_id`, `new_id`, `change`: ids `minted` for new places, `merged_into` another id when two places became one, `split_from` an id when one place became two, `retired` when a place disappeared, `revived` when it returned, `renamed_guard` when an OSM element was retagged as a different business, and `element_merged` when an OSM point was replaced by its building and the place kept its id |
 | `id_migration_v0_v1.parquet` | v1 releases only: the old `-v0` id of every row and its new id |
 
 When two places merge, the OSM side's id survives. An id that vanishes for a
