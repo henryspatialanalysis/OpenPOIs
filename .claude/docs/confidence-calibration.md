@@ -367,7 +367,13 @@ on matched.
   SD, where model is the deployed map's mean over the same rows, computed through
   `calibration.calibrate_frame` with the curve metadata. |z| > 1 is flagged and
   |z| > 2 flagged more strongly. The gold-only Hájek rate is kept as a reference column
-  and a faint marker; it is not flagged on.
+  and a faint marker.
+- **z(human)** (since 2026-12-29, issue #67): the same test on the human labels alone. Both
+  sides are design-weighted means over the same gold rows, and the SD uses their Kish
+  effective sample size (at least 5). The correction above uses one q per verdict for all
+  scores, although the real rate rises with the score, so it can raise false flags and
+  hide real ones. A bin is listed when either test is off, with the test that flags it.
+  One that is off on both comes first.
 - **Calibration in the large** per segment: the same comparison over all its rows.
 
 Bins: atom-aware bins on the native score for osm and overture (10 base bins); for

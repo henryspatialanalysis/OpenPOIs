@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from openpois.conflation import calibration_bayes, calibration_fit
 from openpois.conflation import calibration_ht as cht
@@ -453,3 +454,27 @@ def test_review_pdf_on_grid_curves(tmp_path):
     n_table = int(np.ceil(len(check["bins"]) / review.TABLE_ROWS_PER_PAGE))
     assert result["pages"] == 5 + n_table == review.expected_pages(check)
     assert _pdf_pages(result["pdf"]) == result["pages"]
+
+
+def test_human_labels_flag_what_the_corrected_rate_hides():
+    """#67: 40 rows, 20 of them human-labelled. The corrected rate agrees with the map;
+    the human labels say 4 of 20 exist where the map says 0.6."""
+    y = np.r_[np.repeat([1.0, 0.0], [4, 16]), np.full(20, np.nan)]
+    weights = np.r_[np.ones(20), np.zeros(20)]
+    labels = np.r_[y[:20], np.ones(20)]  # silver rows pull the bin back to 0.6
+    row = cht.bin_table(
+        np.zeros(40, int), 1, labels, np.full(40, 0.6), y, weights).iloc[0]
+    assert row["rate"] == pytest.approx(0.6) and row["flag"] == 0
+    assert row["gold_rate"] == pytest.approx(0.2)
+    assert row["gold_model"] == pytest.approx(0.6)
+    assert row["gold_z"] == pytest.approx(0.4 / np.sqrt(0.2 * 0.8 / 20))
+    assert row["gold_flag"] == 2 and cht.flagged_by(row) == "human labels"
+    assert len(cht.flagged_bins(pd.DataFrame([row]))) == 1
+
+
+def test_too_few_human_labels_give_no_verdict():
+    y = np.r_[np.zeros(4), np.full(30, np.nan)]
+    weights = np.r_[np.ones(4), np.zeros(30)]
+    row = cht.bin_table(
+        np.zeros(34, int), 1, np.full(34, 0.5), np.full(34, 0.5), y, weights).iloc[0]
+    assert np.isnan(row["gold_z"]) and row["gold_flag"] == 0

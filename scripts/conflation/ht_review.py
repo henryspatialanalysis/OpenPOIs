@@ -164,7 +164,7 @@ def _legend(ax, deployed_label: str, per_row: bool = False) -> None:
                markeredgecolor = COLORS["ink"], label = "not tested (thin)"),
         Line2D([], [], color = COLORS["gold"], marker = "x",
                linestyle = "none",
-               label = "gold-only HT rate (reference, not flagged)"),
+               label = "gold-only HT rate (z(human) in the table)"),
     ]
     ax.legend(handles = handles, fontsize = 7, loc = "lower right",
               frameon = False)
@@ -222,10 +222,10 @@ def _summary_page(pdf, check: dict, info: dict) -> None:
         fig, [0.07, 0.585, 0.86, 0.09], "Calibration in the large",
         [[r.segment, f"{r.n_phase1:,}", f"{r.n_gold:,}", fmt(r.rate, ".3f"),
           fmt(r.model_mean, ".3f"), fmt(r.diff, "+.3f"), fmt(r.z, "+.2f"),
-          fmt(r.gold_rate, ".3f")]
+          fmt(r.gold_rate, ".3f"), fmt(r.gold_z, "+.2f")]
          for r in check["large"].itertuples()],
         ["segment", "rows", "gold", "corrected rate", "model mean",
-         "model - rate", "z", "gold-only HT"],
+         "model - rate", "z", "gold-only HT", "z(human)"],
     )
     _page_table(
         fig, [0.07, 0.36, 0.86, 0.2],
@@ -237,14 +237,15 @@ def _summary_page(pdf, check: dict, info: dict) -> None:
          "source"],
     )
 
-    flagged = check["bins"][check["bins"]["flag"] >= 1]
+    flagged = cht.flagged_bins(check["bins"])
     lines = [f"Flagged bins: {len(flagged)} (** beyond 2 SD)"]
     for _, row in flagged.head(FLAGGED_LIST_MAX).iterrows():
-        mark = "**" if row["flag"] >= 2 else "  "
+        mark = "**" if max(row["flag"], row["gold_flag"]) >= 2 else "  "
         lines.append(
             f"{mark} {row['segment']:<9}{row['view']:<18}"
             f"{cht.bin_label(row):<44} rate {row['rate']:.3f}  "
-            f"model {row['model_mean']:.3f}  z {row['z']:+.2f}"
+            f"model {row['model_mean']:.3f}  z {row['z']:+.2f}  "
+            f"z(human) {fmt(row['gold_z'], '+.2f')}"
         )
     if len(flagged) > FLAGGED_LIST_MAX:
         lines.append(f"... and {len(flagged) - FLAGGED_LIST_MAX} more "
@@ -425,7 +426,7 @@ def _matched_page(pdf, check: dict, curves: dict, metadata: dict) -> None:
 
 def _table_pages(pdf, bins: pd.DataFrame) -> int:
     columns = ["segment", "view", "range", "rows", "gold", "rate", "SD",
-               "model", "d/SD", "flag", "gold HT", "gold ESS", "gold raw"]
+               "model", "d/SD", "flag", "gold HT", "gold ESS", "gold raw", "z(human)"]
     cells = []
     fmt = cht._fmt
     for _, row in bins.iterrows():
@@ -439,6 +440,7 @@ def _table_pages(pdf, bins: pd.DataFrame) -> int:
                 int(row["flag"])],
             fmt(row["gold_rate"], ".3f"), fmt(row["gold_ess"], ".1f"),
             fmt(row["gold_raw_rate"], ".3f"),
+            fmt(row["gold_z"], "+.2f") + "*" * int(row["gold_flag"]),
         ])
     pages = max(1, math.ceil(len(cells) / TABLE_ROWS_PER_PAGE))
     for page in range(pages):

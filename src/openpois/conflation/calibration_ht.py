@@ -25,7 +25,7 @@ exists/checked ratio. When ``r_B`` is 0 or 1 the SD alone uses the
 Jeffreys-smoothed rate ``(r n + 0.5) / (n + 1)``, so that it is not zero.
 The SD ignores the uncertainty in the correction rates, so it is somewhat
 optimistic. The gold-only Hajek rate per bin is kept as a reference column,
-not flagged on.
+flagged on separately (``gold_z``).
 
 **Comparison.** ``d_B = m_B - r_B``, where ``m_B`` is the deployed map's mean
 over the same phase-1 rows, computed through ``calibration.calibrate_frame``
@@ -65,7 +65,10 @@ BIN_COLUMNS = (
     "segment", "view", "bin", "lo", "hi", "ov_lo", "ov_hi", "n_phase1",
     "n_gold", "rate", "sd", "ci_lower", "ci_upper", "model_mean", "diff", "z",
     "flag", "tested", "gold_rate", "gold_ess", "gold_raw_rate",
+    "gold_model", "gold_z", "gold_flag",
 )
+# Fewest effective human labels for a z value from human labels alone.
+GOLD_MIN_ESS = 5.0
 RATE_COLUMNS = ("segment", "verdict", "q", "raw", "n_gold", "ess", "source")
 
 
@@ -247,6 +250,27 @@ def flag_level(z) -> np.ndarray:
     return np.where(a > 2.0, 2, np.where(a > 1.0, 1, 0))
 
 
+def gold_check(y, weights, model, min_ess: float = GOLD_MIN_ESS) -> dict:
+    """The deployed map against the human labels alone.
+
+    Both sides are weighted means over the same human-labelled rows: the share that
+    exists, and the map's value. z divides their difference by the binomial SD at the
+    Kish effective sample size. It needs no correction rate, which is one number for
+    all scores although the real rate rises with the score (issue #67); it has fewer
+    labels, so it is noisier. NaN and no flag below ``min_ess``.
+    """
+    y, w, model = (np.asarray(v, dtype = float) for v in (y, weights, model))
+    keep = (w > 0) & np.isfinite(y) & np.isfinite(model)
+    gold = hajek(y[keep], w[keep])
+    out = {"gold_model": np.nan, "gold_z": np.nan, "gold_flag": 0}
+    if gold["n_gold"]:
+        out["gold_model"] = float(np.average(model[keep], weights = w[keep]))
+    if gold["ess"] >= min_ess and gold["sd"] > 0:
+        out["gold_z"] = (out["gold_model"] - gold["ht_rate"]) / gold["sd"]
+        out["gold_flag"] = int(flag_level(out["gold_z"]))
+    return out
+
+
 def bin_table(bin_ids, n_bins: int, labels, model, y = None, weights = None,
               min_rows: int = HT_MIN_ROWS) -> pd.DataFrame:
     """Per-bin corrected rate against the deployed map's mean.
@@ -282,6 +306,7 @@ def bin_table(bin_ids, n_bins: int, labels, model, y = None, weights = None,
             "flag": int(flag_level(z)) if tested else 0, "tested": tested,
             "gold_rate": gold["ht_rate"], "gold_ess": gold["ess"],
             "gold_raw_rate": gold["raw_rate"],
+            **gold_check(y[sel], weights[sel], model[sel]),
         })
     return pd.DataFrame(out)
 
@@ -525,6 +550,7 @@ def run_ht_check(validation_rows: pd.DataFrame, curves: dict,
             "sd": stats["sd"], "model_mean": model_mean, "diff": float(diff),
             "z": float(z), "gold_rate": gold["ht_rate"],
             "gold_ess": gold["ess"],
+            **gold_check(y, weights, model),
         })
         thin = sum(int((~t["tested"].astype(bool)).sum()) for t in views)
         if thin:
@@ -566,6 +592,18 @@ def flag_summary(bins: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
+def flagged_bins(bins: pd.DataFrame) -> pd.DataFrame:
+    """Bins off by more than 1 SD on the corrected rate or on the human labels."""
+    return bins[(bins["flag"] >= 1) | (bins["gold_flag"] >= 1)]
+
+
+def flagged_by(row) -> str:
+    """Which of the two tests flags a bin."""
+    if row["flag"] >= 1 and row["gold_flag"] >= 1:
+        return "both"
+    return "corrected rate" if row["flag"] >= 1 else "human labels"
+
+
 def bin_label(row) -> str:
     """Human-readable range of one bin-table row."""
     if np.isfinite(row["ov_lo"]):
@@ -590,8 +628,11 @@ def method_text(min_rows: int) -> str:
         f"to at least {min_rows} rows. An exact map crosses 1 SD in about "
         f"{CHANCE_1SD:.0%} of bins and 2 SD in about {CHANCE_2SD:.0%} by "
         "chance. The SD ignores the uncertainty in the correction rates, so "
-        "it is somewhat optimistic. The gold-only Hajek rate is shown for "
-        "reference and not flagged on. This check never fails the run."
+        "it is somewhat optimistic. The correction uses one rate per verdict "
+        "for all scores, so it can raise false flags; z(human) repeats the test "
+        "on the human labels alone, at their Kish effective sample size (at "
+        f"least {GOLD_MIN_ESS:.0f}). A bin that is off on both is the one to look "
+        "at first. This check never fails the run."
     )
 
 
@@ -611,13 +652,14 @@ def report_lines(check: dict, pdf_name: str = None) -> list:
         )
     lines += ["", "Calibration in the large:", "",
               "| segment | phase-1 rows | corrected rate | model mean | "
-              "model - rate | z | gold-only HT |",
-              "|---|---|---|---|---|---|---|"]
+              "model - rate | z | gold-only HT | z(human) |",
+              "|---|---|---|---|---|---|---|---|"]
     for row in check["large"].itertuples():
         lines.append(
             f"| {row.segment} | {row.n_phase1:,} | {_fmt(row.rate, '.3f')} | "
             f"{_fmt(row.model_mean, '.3f')} | {_fmt(row.diff, '+.3f')} | "
-            f"{_fmt(row.z, '+.2f')} | {_fmt(row.gold_rate, '.3f')} |"
+            f"{_fmt(row.z, '+.2f')} | {_fmt(row.gold_rate, '.3f')} | "
+            f"{_fmt(row.gold_z, '+.2f')} |"
         )
     lines += ["", "Correction rates q = P(exists | segment, verdict):", "",
               "| segment | verdict | q | raw | gold | ESS |",
@@ -627,15 +669,16 @@ def report_lines(check: dict, pdf_name: str = None) -> list:
             f"| {row.segment} | {row.verdict} | {_fmt(row.q, '.4f')} | "
             f"{_fmt(row.raw, '.4f')} | {row.n_gold} | {_fmt(row.ess, '.1f')} |"
         )
-    flagged = check["bins"][check["bins"]["flag"] >= 1]
+    flagged = flagged_bins(check["bins"])
     if len(flagged):
-        lines += ["", "Flagged bins (** beyond 2 SD):", ""]
+        lines += ["", "Flagged bins (** beyond 2 SD on either test):", ""]
         for _, row in flagged.iterrows():
-            mark = "**" if row["flag"] >= 2 else ""
+            mark = "**" if max(row["flag"], row["gold_flag"]) >= 2 else ""
             lines.append(
                 f"- {mark}{row['segment']} {row['view']} {bin_label(row)}: "
                 f"rate {row['rate']:.3f}, model {row['model_mean']:.3f}, "
-                f"z {row['z']:+.2f}{mark}"
+                f"z {row['z']:+.2f}, z(human) {_fmt(row['gold_z'], '+.2f')}; "
+                f"off on {flagged_by(row)}{mark}"
             )
     if check["notes"]:
         lines += [""] + [f"- Note: {note}" for note in check["notes"]]
