@@ -408,35 +408,49 @@ def _write_one_partition(group, cols, output_dir: Path, partition_col: str,
     return n_rows
 
 
-def _read_rows_by_position(input_path: Path, keep_mask: np.ndarray,
-                           columns: list) -> gpd.GeoDataFrame:
-    """Read only the rows flagged in ``keep_mask``, one row group at a time.
+def _spill_by_code(input_path: Path, codes: np.ndarray, columns: list,
+                   spill_dir: Path, batch_rows: int) -> dict[int, Path]:
+    """Split a parquet file by row code in one pass over it.
 
-    Used when the partition label is *derived* rather than stored, so a dataset
-    predicate cannot select the rows. Peak memory is one row group plus the
-    accumulated matches for the single partition being built.
+    ``codes`` holds one integer per row in file order; negative codes are
+    dropped. Each code's rows go, in file order, to their own Arrow file, with
+    the row's file position in ``__row_position``. Memory stays at about one
+    batch. Returns the file of each code.
     """
     parquet_file = pq.ParquetFile(str(input_path))
-    pieces = []
+    paths: dict[int, Path] = {}
+    writers: dict[int, pa.ipc.RecordBatchFileWriter] = {}
+    options = pa.ipc.IpcWriteOptions(compression = "lz4")
     offset = 0
-    for group_index in range(parquet_file.metadata.num_row_groups):
-        n_rows = parquet_file.metadata.row_group(group_index).num_rows
-        group_mask = keep_mask[offset:offset + n_rows]
-        offset += n_rows
-        if not group_mask.any():
-            continue
-        table = parquet_file.read_row_group(group_index, columns = columns)
-        pieces.append(table.filter(pa.array(group_mask)))
-        del table
-        gc.collect()
-    if not pieces:
-        return gpd.GeoDataFrame()
-    combined = pa.concat_tables(pieces)
-    del pieces
-    frame = gpd.GeoDataFrame.from_arrow(combined)
-    del combined
-    gc.collect()
-    return frame
+    try:
+        for batch in parquet_file.iter_batches(
+            batch_size = batch_rows, columns = columns,
+        ):
+            batch_codes = codes[offset:offset + batch.num_rows]
+            table = pa.Table.from_batches([batch]).append_column(
+                "__row_position",
+                pa.array(np.arange(offset, offset + batch.num_rows)),
+            )
+            offset += batch.num_rows
+            # Stable, so rows stay in file order within a code.
+            order = np.argsort(batch_codes, kind = "stable")
+            present, starts = np.unique(batch_codes[order], return_index = True)
+            ends = np.append(starts[1:], len(order))
+            for code, start, end in zip(present, starts, ends):
+                if code < 0:
+                    continue
+                piece = table.take(pa.array(order[start:end]))
+                if code not in writers:
+                    paths[code] = spill_dir / f"{code}.arrow"
+                    writers[code] = pa.ipc.new_file(
+                        str(paths[code]), piece.schema, options = options,
+                    )
+                writers[code].write_table(piece)
+            del batch, table
+    finally:
+        for writer in writers.values():
+            writer.close()
+    return paths
 
 
 def write_label_partitioned_from_parquet(
@@ -448,6 +462,7 @@ def write_label_partitioned_from_parquet(
     overwrite: bool = True,
     chunk_rows: int = 1_000_000,
     labels = None,
+    batch_rows: int = 200_000,
 ) -> int:
     """Label-partition a parquet file **without ever loading it whole**.
 
@@ -467,15 +482,13 @@ def write_label_partitioned_from_parquet(
 
     ``labels`` supplies the partition value per row when it is *derived* rather
     than stored in the file (the OSM ``primary_tag`` case). It must be aligned
-    to file order and the same length as the dataset. When given, rows are
-    gathered by a row-group scan instead of a dataset predicate.
+    to file order and the same length as the dataset.
+
+    The input is read once: a first pass splits it by label into temporary Arrow
+    files under ``<output_dir>.spill``, then each label is sorted and written.
 
     Returns the number of rows written.
     """
-    # Imported here: pyarrow.dataset pulls in a lot and only this path needs it.
-    # pylint: disable-next=import-outside-toplevel
-    import pyarrow.dataset as pads
-
     input_path = Path(input_path)
     output_dir = Path(output_dir)
     if output_dir.exists():
@@ -489,69 +502,65 @@ def write_label_partitioned_from_parquet(
             )
     output_dir.mkdir(parents = True, exist_ok = True)
 
-    dataset = pads.dataset(str(input_path), format = "parquet")
-    all_columns = list(dataset.schema.names)
+    parquet_file = pq.ParquetFile(str(input_path))
+    schema = parquet_file.schema_arrow
+    n_rows = parquet_file.metadata.num_rows
+    all_columns = list(schema.names)
     derived = labels is not None
     if not derived:
         if partition_col not in all_columns:
             raise KeyError(
                 f"partition_col not in {input_path}: {partition_col!r}"
             )
-        # One narrow pass for the partition values, so each label's original
-        # row positions are known before any wide read happens.
-        labels = dataset.to_table(columns = [partition_col])[
+        labels = parquet_file.read(columns = [partition_col])[
             partition_col
         ].to_pandas()
     else:
         labels = pd.Series(labels).reset_index(drop = True)
-        if len(labels) != dataset.count_rows():
+        if len(labels) != n_rows:
             raise ValueError(
                 f"labels length {len(labels):,} does not match "
-                f"{input_path} row count {dataset.count_rows():,}"
+                f"{input_path} row count {n_rows:,}"
             )
     null_mask = labels.isna()
     if null_mask.any():
         print(f"Skipping {int(null_mask.sum()):,} rows with null "
               f"{partition_col}")
-    values = pd.unique(labels[~null_mask])
+    # Codes follow first appearance; a null label gets -1 and is dropped.
+    codes, values = pd.factorize(labels)
     read_columns = [c for c in all_columns if c != partition_col]
-    column_types = dataset_column_types(dataset.schema)
+    column_types = dataset_column_types(schema)
 
     print(f"Writing {len(values)} partitions to {output_dir} ...")
     written = 0
-    for i, value in enumerate(values):
-        # fillna before to_numpy: on a nullable dtype (the derived primary_tag
-        # is pandas "string") the comparison yields pd.NA for null rows, and a
-        # mask carrying NA is neither indexable nor safe for flatnonzero.
-        match_mask = (labels == value).fillna(False).to_numpy(dtype = bool)
-        positions = np.flatnonzero(match_mask)
-        if derived:
-            group = _read_rows_by_position(input_path, match_mask,
-                                           read_columns)
-        else:
-            # A dataset filter preserves file order, so the k-th returned row
-            # is the k-th match — which makes `positions` the right index.
-            table = dataset.to_table(
-                columns = read_columns,
-                filter = pads.field(partition_col) == value,
-            )
-            group = gpd.GeoDataFrame.from_arrow(table)
-            del table
-        # Carry the positions as a COLUMN, not the index: add_geohash_column
-        # resets the index when it drops empty geometries, which would silently
-        # renumber them.
-        group["__row_position"] = positions
-        group = add_geohash_column(group, precision = geohash_precision)
-        group.index = group.pop("__row_position").to_numpy()
-        written += _write_one_partition(
-            group, list(group.columns), output_dir, partition_col, value,
-            sort_col, chunk_rows, column_types = column_types,
+    spill_dir = output_dir.with_name(f"{output_dir.name}.spill")
+    if spill_dir.exists():
+        shutil.rmtree(spill_dir)
+    spill_dir.mkdir()
+    try:
+        spilled = _spill_by_code(
+            input_path, codes, read_columns, spill_dir, batch_rows,
         )
-        del group
-        gc.collect()
-        if (i + 1) % 25 == 0:
-            print(f"  {i + 1}/{len(values)} partitions written "
-                  f"({written:,} rows)...")
+        for i, value in enumerate(values):
+            with pa.ipc.open_file(str(spilled[i])) as reader:
+                group = gpd.GeoDataFrame.from_arrow(reader.read_all())
+            spilled[i].unlink()
+            # The positions travel as a COLUMN, not the index: add_geohash_column
+            # resets the index when it drops empty geometries, which would
+            # silently renumber them.
+            group = add_geohash_column(group, precision = geohash_precision)
+            group.index = group.pop("__row_position").to_numpy()
+            written += _write_one_partition(
+                group, list(group.columns), output_dir, partition_col, value,
+                sort_col, chunk_rows, column_types = column_types,
+            )
+            del group
+            gc.collect()
+            if (i + 1) % 25 == 0:
+                print(f"  {i + 1}/{len(values)} partitions written "
+                      f"({written:,} rows)...")
+    finally:
+        shutil.rmtree(spill_dir, ignore_errors = True)
     print(f"  {len(values)}/{len(values)} partitions written "
           f"({written:,} rows)")
     return written

@@ -785,3 +785,15 @@ def test_every_partition_shares_the_dataset_types(tmp_path, from_parquet):
         f"'{out}/*/*.parquet', hive_partitioning = 1)"
     ).fetchone()
     assert count == (10, 20)
+
+def test_small_batches_give_the_same_partitions(tmp_path):
+    """The split pass must not depend on where its batches end."""
+    gdf = _fixture()
+    src = tmp_path / "in.parquet"
+    gdf.to_parquet(src, row_group_size = 97)
+    for name, batch_rows in (("a", 13), ("b", 10_000)):
+        write_label_partitioned_from_parquet(
+            src, tmp_path / name, partition_col = "shared_label",
+            geohash_precision = 6, batch_rows = batch_rows,
+        )
+    _assert_same_dataset(tmp_path / "a", tmp_path / "b")
