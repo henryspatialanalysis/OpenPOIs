@@ -233,6 +233,25 @@ def _list_overture_part_keys(
 # -----------------------------------------------------------------------------
 
 
+# ``sources`` lists one entry per contributing dataset, plus an ``Overture`` entry
+# for its confidence calculation. That entry names no provider and carries the
+# calculation's date on every record, so both columns leave it out.
+_PROVIDER_SOURCES_SQL = (
+    "list_filter(sources, lambda x: "
+    "coalesce(x.property, '') <> '/properties/confidence')"
+)
+# Sorted distinct provider datasets, e.g. ['Foursquare', 'meta'].
+SOURCES_SQL = (
+    "list_sort(list_distinct(list_transform("
+    f"{_PROVIDER_SOURCES_SQL}, lambda x: x.dataset)))"
+)
+# Latest provider update (UTC). ``update_time`` is an ISO 8601 string upstream.
+UPDATE_TIME_SQL = (
+    "list_max(list_transform("
+    f"{_PROVIDER_SOURCES_SQL}, lambda x: TRY_CAST(x.update_time AS TIMESTAMP)))"
+)
+
+
 def _build_bbox_predicate(coarse_bboxes: list[dict]) -> str:
     """Return a SQL fragment ORing Overture bbox-struct predicates together."""
     if not coarse_bboxes:
@@ -324,8 +343,9 @@ def _download_one_part(
     than L3), basic_category, overture_categories_alternate, overture_name,
     brand_name, brand_wikidata, confidence,
     overture_addr_street/city/state/postcode/country, overture_websites,
-    overture_phones, overture_socials, longitude, latitude. No geometry
-    column — geometry is built in the final merge step.
+    overture_phones, overture_socials, overture_sources (provider datasets),
+    overture_update_time (latest provider update, UTC), longitude, latitude.
+    No geometry column — geometry is built in the final merge step.
     """
     intermediate_path.parent.mkdir(parents = True, exist_ok = True)
     tmp_path = intermediate_path.with_suffix(intermediate_path.suffix + ".tmp")
@@ -358,6 +378,8 @@ def _download_one_part(
                 websites AS overture_websites,
                 phones   AS overture_phones,
                 socials  AS overture_socials,
+                {SOURCES_SQL} AS overture_sources,
+                {UPDATE_TIME_SQL} AS overture_update_time,
                 ST_X(geometry) AS longitude,
                 ST_Y(geometry) AS latitude
             FROM read_parquet('{part_s3_uri}', hive_partitioning = 1)
@@ -444,6 +466,8 @@ def _finalize_snapshot_in_duckdb(
                 p.overture_websites,
                 p.overture_phones,
                 p.overture_socials,
+                p.overture_sources,
+                p.overture_update_time,
                 ST_Point(p.longitude, p.latitude) AS geometry
             FROM read_parquet('{parts_glob}', union_by_name = true) p, boundary b
             WHERE ST_Within(ST_Point(p.longitude, p.latitude), b.geom)

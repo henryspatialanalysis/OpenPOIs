@@ -254,6 +254,7 @@ name-change signal and cannot affect the turnover fit.
 - **Entry**: [src/openpois/io/overture.py](../../src/openpois/io/overture.py). Returns a `Path`, not a `GeoDataFrame`.
 - **DuckDB version limit**: in `pyproject.toml`, `duckdb>=1.4.1,<1.4.3`. 1.4.4 and 1.5.0-1.5.2 crash mid-scan on WSL2 with "Information loss on integer cast" in `HTTPFileSystem::ReadInternal` — tracked as DuckDB issue #21669, fixed in 2.0.0. Before moving the limit, run a full download on WSL2 and all tests.
 - **Schema quirks (as of Feb 2026 schema)**:
+  - `sources` lists one entry per contributing dataset, plus an `Overture` entry for its confidence calculation. Since 2026-12-29 the snapshot keeps `overture_sources` (the provider datasets, sorted) and `overture_update_time` (the latest provider update, UTC), both without that entry. They are not carried into the conflated file; join on `overture_id`. For 2026-12-16.0 they are saved as `snapshots/overture/20261216/overture_sources.parquet`.
   - `taxonomy` is a named STRUCT `{primary, hierarchy[], alternates[]}` — use `taxonomy.hierarchy[1]` **not** `taxonomy[1]`.
   - `brand` is a singular struct, **not** a `brands[]` array.
   - L0 category names: `food_and_drink`, `shopping`, `arts_and_entertainment`, `sports_and_recreation`, `health_care`.

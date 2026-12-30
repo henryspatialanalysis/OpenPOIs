@@ -634,3 +634,35 @@ class TestCheckOvertureConfidence:
                     release_date = "2026-02-18.0",
                 )
         assert any(tmp_path.rglob("part-00000.parquet"))
+
+
+# ---------------------------------------------------------------------------
+# Provider names and update time
+# ---------------------------------------------------------------------------
+
+
+def test_sources_leave_out_overtures_own_confidence_entry():
+    """Only real providers count, and the newest of their dates is kept."""
+    import datetime as dt
+
+    import duckdb
+
+    entry = "{{'property': {}, 'dataset': '{}', 'update_time': '{}'}}"
+    own = entry.format(
+        "'/properties/confidence'", "Overture", "2026-12-11T15:27:28Z")
+    rows = [
+        # Two providers, one listed twice; NULL property is a provider too.
+        [entry.format("''", "meta", "2026-12-07T00:00:00.000Z"),
+         entry.format("NULL", "Foursquare", "2026-11-02T10:00:00Z"),
+         entry.format("'/properties/phones'", "meta", "2026-10-01T00:00:00Z"), own],
+        [entry.format("''", "Microsoft", "not a date"), own],
+    ]
+    values = ", ".join(f"({i}, [{', '.join(r)}])" for i, r in enumerate(rows))
+    got = duckdb.sql(f"""
+        SELECT {overture_module.SOURCES_SQL}, {overture_module.UPDATE_TIME_SQL}
+        FROM (VALUES {values}) t(i, sources) ORDER BY i
+    """).fetchall()
+    assert got == [
+        (["Foursquare", "meta"], dt.datetime(2026, 12, 7)),
+        (["Microsoft"], None),
+    ]

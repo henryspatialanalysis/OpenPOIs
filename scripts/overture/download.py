@@ -30,7 +30,8 @@ Config keys used (config.yaml):
 Output file:
     overture_snapshot.parquet — GeoParquet with US + territories POIs
         Columns: overture_id, overture_name, taxonomy_l0, taxonomy_l1,
-        taxonomy_l2, brand_name, confidence, geometry, source
+        taxonomy_l2, brand_name, confidence, geometry, source,
+        overture_sources, overture_update_time
 """
 import shutil
 
