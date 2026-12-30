@@ -60,6 +60,10 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import requests
 
+from openpois.conflation.taxonomy import (
+    blank_unmet_requirements,
+    unmet_requirement,
+)
 from openpois.io._download import download_resilient
 from openpois.io._osm_poi_handler import POIRecordBuilder
 
@@ -239,6 +243,9 @@ def _drop_excluded_rows(
     restaurant tagged with a picnic table) is kept. ``exclusions`` is
     the ``{key: {values}}`` mapping from
     ``taxonomy.get_osm_exclusions``.
+
+    A value whose companion tag is missing or wrong
+    (``taxonomy.REQUIRED_TAGS``, e.g. a recycling bin) counts as excluded.
     """
     if not exclusions or not filter_keys:
         return gdf
@@ -255,7 +262,7 @@ def _drop_excluded_rows(
             col.isin(excl_vals)
             if excl_vals
             else pd.Series(False, index = col.index)
-        )
+        ) | unmet_requirement(gdf, key)
         has_excluded |= (present & is_excl).to_numpy()
         has_kept |= (present & ~is_excl).to_numpy()
     drop = has_excluded & ~has_kept
@@ -311,6 +318,9 @@ def _flush_chunk(
     df = pd.DataFrame(records)
     gdf = gpd.GeoDataFrame(df, geometry = "geometry", crs = "EPSG:4326")
     gdf = _drop_excluded_rows(gdf, exclusions, filter_keys)
+    # A shop that also has recycling bins stays, without the bins' tag, which would
+    # otherwise outrank its own (e.g. office) when labels are given.
+    gdf = blank_unmet_requirements(gdf)
     gdf = _drop_unnamed_private_rows(gdf, excluded_access)
     chunk_path = chunk_dir / f"chunk_{chunk_idx:04d}.parquet"
     gdf.to_parquet(chunk_path)

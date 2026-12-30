@@ -74,7 +74,7 @@ The review covered the 247 values occurring ≥20 times (95.6% of the tail): **1
 Judgement calls worth knowing about:
 
 - **Placeholders are omitted**, both `=yes` and `=vacant`. This drops 14,375 *named* `office=yes` rows — real businesses that happen to be untyped — as the accepted cost of the rule. Consistent with the pre-existing `shop,vacant,EXCLUDE`.
-- **`amenity=recycling` (15,168) is omitted**: 11,064 of its rows are `recycling_type=container` (97% unnamed) against 2,722 `centre` (26% unnamed). Recovering the centres needs a `recycling_type` guard, which a `(key, value)` crosswalk cannot express (issue #72).
+- **`amenity=recycling` (15,168) is kept only with `recycling_type=centre`** (since 2026-12-29, issue #72): 11,064 of its rows are `recycling_type=container` (97% unnamed) against 2,722 `centre` (26% unnamed). A `(key, value)` crosswalk row cannot say that, so `taxonomy.REQUIRED_TAGS` holds the second tag. The snapshot drops the others at parse time; `assign_osm_shared_label` also leaves them unlabelled when the table carries `recycling_type`. The history tables do not carry it, so **load it before the next turnover refit**, or bins count as Other Amenity there.
 - **`amenity=fountain` (39,076) is kept** and instead handled spatially by the residential exclusion, so named and civic fountains still publish.
 
 Two consequences of removing a wildcard, both accepted:

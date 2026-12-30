@@ -9,6 +9,8 @@ Code changes for the next release. No data has been published with them yet.
   not the calibrated probability called `conf_mean` in the conflated dataset. The next
   release has both names; the one after drops `conf_mean`, `conf_lower` and `conf_upper`
   from `osm-parquet/`.
+- **Recycling centres** (`amenity=recycling` with `recycling_type=centre`) are included
+  under Other Amenity. Containers stay out.
 - **The snapshot keeps each Overture record's providers and last update.**
 
 ## 2026-12-17-v0

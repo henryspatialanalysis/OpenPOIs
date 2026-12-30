@@ -27,6 +27,14 @@ WILDCARD = "*"
 # ``get_osm_exclusions`` / ``drop_osm_exclusions``.
 EXCLUDE_LABEL = "EXCLUDE"
 
+# Tags that are a place only together with a second tag, which a (key, value)
+# crosswalk row cannot say: {(key, value): (second key, accepted values)}.
+# amenity=recycling is mostly bins at the roadside; recycling_type=centre is the
+# staffed kind (issue #72).
+REQUIRED_TAGS = {
+    ("amenity", "recycling"): ("recycling_type", frozenset({"centre"})),
+}
+
 # Bit flags for the Overture L0 categories.  Used by
 # ``compute_osm_l0_bits`` / ``compute_overture_l0_bits`` for
 # fast vectorised broad-match checks in type scoring. Backing
@@ -189,6 +197,31 @@ def matches_osm_tag_filter(
         if values is None or value in values:
             return True
     return False
+
+
+def unmet_requirement(gdf: pd.DataFrame, key: str) -> pd.Series:
+    """Rows whose value of ``key`` needs a second tag (:data:`REQUIRED_TAGS`) that
+    they lack.
+
+    False throughout when the table does not carry the second key. The snapshot has no
+    such values left (dropped or blanked at ingest), so later steps need not load it.
+    """
+    out = pd.Series(False, index = gdf.index)
+    for (tag_key, value), (second, accepted) in REQUIRED_TAGS.items():
+        if tag_key != key or key not in gdf.columns or second not in gdf.columns:
+            continue
+        is_value = (gdf[key] == value).fillna(False).astype(bool)
+        out |= is_value & ~gdf[second].isin(accepted).fillna(False).astype(bool)
+    return out
+
+
+def blank_unmet_requirements(gdf: pd.DataFrame) -> pd.DataFrame:
+    """``gdf`` without the tag values whose second tag is missing or wrong."""
+    for key in {k for k, _ in REQUIRED_TAGS}:
+        unmet = unmet_requirement(gdf, key)
+        if unmet.any():
+            gdf = gdf.assign(**{key: gdf[key].where(~unmet, None)})
+    return gdf
 
 
 def get_osm_exclusions(
@@ -485,6 +518,7 @@ def assign_osm_shared_label(
       two keys map to the same label, it appears once).
     """
     n = len(gdf)
+    gdf = blank_unmet_requirements(gdf)
     lookups, wildcards = _build_osm_label_lookups(osm_crosswalk)
 
     radii_dict: dict[str, float] = {}

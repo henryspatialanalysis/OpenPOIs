@@ -5,6 +5,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from openpois.conflation import taxonomy as tx
 from openpois.conflation.taxonomy import (
     EXCLUDE_LABEL,
     MARKETPLACE_LABELS,
@@ -1015,3 +1016,48 @@ def test_filter_parse_round_trips_crosswalk_expressions():
     assert parsed["shop"] is None
     assert matches_osm_tag_filter({"amenity": "restaurant"}, parsed)
     assert not matches_osm_tag_filter({"amenity": "bench"}, parsed)
+
+
+# ---- Tags that need a second tag (#72) -------------------------------------
+
+
+def _recycling(second):
+    frame = pd.DataFrame({"amenity": ["recycling"] * 4 + ["cafe"]})
+    if second:
+        frame["recycling_type"] = ["centre", "container", None, "centre", None]
+        frame["shop"] = [None, None, None, None, None]
+    return frame
+
+
+def test_only_staffed_recycling_centres_get_a_label():
+    labels, _ = tx.assign_osm_shared_label(
+        _recycling(True), tx.load_osm_crosswalk(), tx.load_match_radii(),
+        ["shop", "amenity"])
+    assert labels.tolist() == ["Other Amenity", "", "", "Other Amenity", "Cafe"]
+    every, _ = tx.assign_osm_shared_label(
+        _recycling(True), tx.load_osm_crosswalk(), tx.load_match_radii(),
+        ["shop", "amenity"], return_all = True)
+    assert every == [["Other Amenity"], [], [], ["Other Amenity"], ["Cafe"]]
+
+
+def test_without_the_second_column_the_ingest_filter_is_trusted():
+    labels, _ = tx.assign_osm_shared_label(
+        _recycling(False), tx.load_osm_crosswalk(), tx.load_match_radii(), ["amenity"])
+    assert labels.tolist() == ["Other Amenity"] * 4 + ["Cafe"]
+
+
+def test_ingest_drops_recycling_bins_but_keeps_a_shop_that_has_one():
+    import geopandas as gpd
+    from shapely.geometry import Point
+
+    from openpois.io.osm_snapshot import _drop_excluded_rows
+
+    frame = _recycling(True)
+    frame.loc[1, "shop"] = "supermarket"
+    gdf = gpd.GeoDataFrame(frame, geometry = [Point(0, 0)] * 5, crs = "EPSG:4326")
+    kept = _drop_excluded_rows(
+        gdf, tx.get_osm_exclusions(tx.load_osm_crosswalk()), ["shop", "amenity"])
+    assert kept.index.tolist() == [0, 1, 3, 4]
+    # The supermarket loses the bins' tag, so its own tag decides the label.
+    blanked = tx.blank_unmet_requirements(kept)["amenity"]
+    assert blanked.isna().tolist() == [False, True, False, False]
