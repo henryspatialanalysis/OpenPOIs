@@ -30,6 +30,8 @@ import pandas as pd
 import pyarrow.parquet as pq
 from config_versioned import Config
 
+from openpois.conflation.big_box import find_duplicates, load_big_stores
+
 config = Config("~/repos/openpois/config.yaml")
 LOG_DIR = Path("~/data/openpois/logs").expanduser()
 
@@ -162,6 +164,22 @@ def dedup_lines(version: str) -> list[str]:
     ]
 
 
+def big_box_lines() -> list[str]:
+    """Big stores listed once from each source within 100 m."""
+    path = config.get_file_path("conflation", "conflated")
+    block = config.get("conflation", "big_box", fail_if_none = False)
+    if not path.exists() or not block:
+        return []
+    pairs = find_duplicates(load_big_stores(path, block["names"], block["labels"]))
+    out = ["## Big stores listed twice", "",
+           f"{len(pairs):,} OSM-only stores have an Overture-only record with the "
+           "same name within 100 m. Should be near zero (issue #57).", ""]
+    if len(pairs):
+        by_name = pairs["name"].value_counts().head(10).rename_axis("name")
+        out += [markdown_table(by_name.reset_index(name = "pairs")), ""]
+    return out
+
+
 def overrides_table(version: str) -> pd.DataFrame | None:
     """Each manual override and whether it found its place, when the
     apply_manual_overrides stage left ``manual_overrides_status.csv``."""
@@ -227,6 +245,7 @@ def main() -> None:
         ]
 
     out += dedup_lines(version)
+    out += big_box_lines()
 
     overrides = overrides_table(version)
     if overrides is None:

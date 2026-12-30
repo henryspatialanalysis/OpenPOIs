@@ -546,6 +546,16 @@ conflation:
   # 855-955-2534 in Overture) is blanked before scoring, so it is neither
   # agreement nor disagreement. null disables.
   identifier_max_phone_holders: 25
+  # Big stores for the duplicate count in run_summary.md (#57). Specialty Store is
+  # here because OSM's shop=doityourself (Lowe's, Home Depot) gets that label, whose
+  # 50 m search radius often ends inside the building.
+  big_box:
+    labels: ["Supermarket", "Department Store", "Discount Store", "Wholesale Store",
+             "Hardware", "Furniture Store", "Electronics Store", "Specialty Store"]
+    names: ["walmart", "walmart supercenter", "walmart neighborhood market", "target",
+            "costco", "costco wholesale", "sam's club", "the home depot", "home depot",
+            "lowe's", "lowe's home improvement", "kroger", "safeway", "best buy",
+            "ikea", "meijer", "kohl's", "bj's wholesale club"]
   # Shrinkage constant for the type-affinity table: the number of
   # identifier-confirmed pairs at which the empirical confusion term and the
   # Overture-hierarchy prior carry equal weight. See
